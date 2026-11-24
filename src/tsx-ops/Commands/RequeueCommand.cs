@@ -44,7 +44,7 @@ internal sealed class RequeueCommand : ICommand {
           --grpc <url>        tsx-aggregator gRPC address (default: Ops:AggregatorGrpcUrl, http://localhost:7001)
 
         Instruments that already have a RawDataChanged event waiting are not queued again. Back up the database
-        before a full rebuild (TSX Aggregator Runbook, section 5).
+        before a full rebuild (TSX Aggregator Runbook, Rebuild Processed Reports).
         """;
 
     public async Task<int> RunAsync(string[] args, OpsContext context, CancellationToken ct) {
