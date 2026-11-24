@@ -395,6 +395,77 @@ public class CompanyReportTests {
         _ = Process(report).LatestOwnerEarnings.Should().BeNull();
     }
 
+    // V9: a nearly empty statement (L 2021: capex, debt repayment and free cash flow, nothing else) is not a year of zero
+    // net cash flow and no dividends.
+
+    /// <summary>Net cash flow 60 and dividends 8 in 2020, then this statement in 2021.</summary>
+    private static CompanyReport ReportWithSecondYear(params (string Key, decimal Value)[] secondYear) {
+        var report = NewReport();
+        report.AddAnnualCashFlowStatement(Fy2020, CreateRawReport(
+            ("OperatingCashFlow", 100m), ("ChangesInCash", 60m), ("CashDividendsPaid", 8m)));
+        report.AddAnnualCashFlowStatement(Fy2021, CreateRawReport(secondYear));
+        return report;
+    }
+
+    [Fact]
+    public void NetCashFlow_NearlyEmptyStatement_IsLeftOutOfTheAverages() {
+        CompanyReport report = Process(ReportWithSecondYear(
+            ("CapitalExpenditureReported", 30m), ("RepaymentOfDebt", -20m), ("FreeCashFlow", 70m)));
+
+        _ = report.AverageNetCashFlow.Should().Be(60m, "not (60 + 0) / 2");
+        _ = report.AverageDividendsPaid.Should().Be(8m);
+    }
+
+    [Fact]
+    public void NetCashFlow_NearlyEmptyStatement_ItsDebtChangeFromTheBalanceSheetsDoesNotCount() {
+        // RBA 2022: only depreciation in the statement; the fall in debt between the sheets counted as cash earned.
+        CompanyReport report = ReportWithSecondYear(("DepreciationAndAmortization", 10m));
+        report.AddAnnualBalanceSheet(Fy2020, CreateRawReport(("LongTermDebt", 500m)));
+        report.AddAnnualBalanceSheet(Fy2021, CreateRawReport(("LongTermDebt", 100m)));
+
+        _ = Process(report).AverageNetCashFlow.Should().Be(60m);
+    }
+
+    [Theory]
+    [InlineData("ChangesInCash")]
+    [InlineData("OperatingCashFlow")] // CJ, BNE: no cash held, so the provider leaves the zero change out
+    [InlineData("NetIncomeFromContinuingOperations")]
+    public void NetCashFlow_StatementWithACashChangeOrOperatingFigures_Counts(string key) {
+        CompanyReport report = Process(ReportWithSecondYear((key, 0m)));
+
+        _ = report.AverageNetCashFlow.Should().Be(30m);
+        _ = report.AverageDividendsPaid.Should().Be(4m);
+    }
+
+    [Fact]
+    public void NetCashFlow_CashChangeFromOpeningAndClosingCash_Counts() {
+        _ = Process(ReportWithSecondYear(("BeginningCashPosition", 10m), ("EndCashPosition", 30m))).AverageNetCashFlow.Should().Be(40m);
+    }
+
+    [Fact]
+    public void NetCashFlow_NearlyEmptyStatement_IsNotARoeYear() {
+        CompanyReport report = ReportWithSecondYear(("CapitalExpenditureReported", 30m));
+        report.AddAnnualCashFlowStatement(Fy2022, CreateRawReport(("OperatingCashFlow", 100m), ("ChangesInCash", 40m)));
+        foreach (DateOnly date in new[] { Fy2020, Fy2021, Fy2022 })
+            report.AddAnnualBalanceSheet(date, CreateRawReport(("StockholdersEquity", 1000m)));
+
+        _ = Process(report);
+
+        _ = report.RoeCashFlowNumerator.Should().Be(60m + 8m + 40m);
+        _ = report.RoeCashFlowEquity.Should().Be(2000m, "2021 does not count");
+    }
+
+    [Fact]
+    public void NetCashFlow_OnlyNearlyEmptyStatements_AveragesAreNull() {
+        var report = NewReport();
+        report.AddAnnualCashFlowStatement(Fy2021, CreateRawReport(("CapitalExpenditureReported", 30m)));
+
+        _ = Process(report);
+
+        _ = report.AverageNetCashFlow.Should().BeNull();
+        _ = report.AverageDividendsPaid.Should().BeNull();
+    }
+
     // V11: the provider sometimes files capex as investment purchases, in three equal keys. A year with D&A but no capex
     // was then left out of owner earnings (CVE 2023-25, SU 2025).
 

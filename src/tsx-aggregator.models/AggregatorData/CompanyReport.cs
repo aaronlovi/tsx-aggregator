@@ -90,19 +90,13 @@ public class CompanyReport
     public bool OldestRetainedEarningsEstimated { get; private set; }
     /// <summary>Equity less goodwill and intangibles; null when equity is missing.</summary>
     public decimal? CurBookValue => CurTotalShareholdersEquity - (CurGoodwill + CurIntangibles);
-    /// <summary>Null when there are no annual cash flow statements.</summary>
-    public decimal? AverageNetCashFlow =>
-        _annualProcessedCashFlowItems.Count == 0
-            ? null
-            : _annualProcessedCashFlowItems.Values.Sum(item => item.NetCashFlow) / _annualProcessedCashFlowItems.Count;
+    /// <summary>Nearly empty statements are left out (V9). Null when no annual cash flow statement is left.</summary>
+    public decimal? AverageNetCashFlow => AverageOverNetCashFlowYears(item => item.NetCashFlow);
     /// <summary>
     /// Dividends averaged over the same annual statements as <see cref="AverageNetCashFlow"/>, which is after dividends:
-    /// the add-back for the est. return from cash flow (R94). Null when there are no annual cash flow statements.
+    /// the add-back for the est. return from cash flow (R94). Null when no annual cash flow statement is left.
     /// </summary>
-    public decimal? AverageDividendsPaid =>
-        _annualProcessedCashFlowItems.Count == 0
-            ? null
-            : _annualProcessedCashFlowItems.Values.Sum(item => item.DividendsPaid) / _annualProcessedCashFlowItems.Count;
+    public decimal? AverageDividendsPaid => AverageOverNetCashFlowYears(item => item.DividendsPaid);
     /// <summary>
     /// Years without capex data are left out (decision 15). Null when no year is left, or there are no annual
     /// cash flow statements.
@@ -177,6 +171,12 @@ public class CompanyReport
     #endregion
 
     #region PRIVATE HELPER METHODS
+
+    private decimal? AverageOverNetCashFlowYears(Func<CashFlowItem, decimal> valueOf)
+    {
+        List<CashFlowItem> usableItems = [.. _annualProcessedCashFlowItems.Values.Where(item => item.IsUsableForNetCashFlow)];
+        return usableItems.Count == 0 ? null : usableItems.Sum(valueOf) / usableItems.Count;
+    }
 
     private void TransformOldestFinancialReports(IList<string> warnings)
     {
@@ -375,7 +375,10 @@ public class CompanyReport
 
             if ((rawCashFlowReport["ChangesInCash"]
                     ?? (rawCashFlowReport["EndCashPosition"] - rawCashFlowReport["BeginningCashPosition"])) is decimal grossCashFlow)
+            {
                 cashFlowReport.GrossCashFlow = grossCashFlow;
+                cashFlowReport.HasCashChange = true;
+            }
             else
                 LogMissingPropertyWarning(reportDate, "GrossCashFlow", warnings);
 
@@ -447,12 +450,12 @@ public class CompanyReport
     /// <summary>
     /// Return on equity over matched annual years (B11, decisions 8 and 24): Σ numerator / Σ average equity, where a
     /// year's average equity is the mean of its opening and closing annual equity. Annual balance sheets only.
-    /// ROE (CF) uses net cash flow + dividends in every year; ROE (OE) owner earnings in the years that count for them.
+    /// ROE (CF) uses net cash flow + dividends in the years that count for them (V9); ROE (OE) owner earnings in the years that count for them.
     /// </summary>
     private void CalcReturnOnEquityInputs()
     {
         (RoeCashFlowNumerator, RoeCashFlowEquity) =
-            CalcReturnOnEquityInputs(_ => true, item => item.NetCashFlow + item.DividendsPaid);
+            CalcReturnOnEquityInputs(item => item.IsUsableForNetCashFlow, item => item.NetCashFlow + item.DividendsPaid);
         (RoeOwnerEarningsNumerator, RoeOwnerEarningsEquity) =
             CalcReturnOnEquityInputs(item => item.IsUsableForOwnerEarnings, item => item.OwnerEarnings);
         RoeOwnerEarningsByYear = [.. MatchedRoeYears(item => item.IsUsableForOwnerEarnings)

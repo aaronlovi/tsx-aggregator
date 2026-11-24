@@ -8,6 +8,8 @@ internal class CashFlowItem
     /// <summary>Operating cash flow as reported (the total, else continuing operations); null when the statement has none.</summary>
     internal decimal? ReportedOperatingCashFlow { get; set; }
     internal decimal GrossCashFlow { get; set; }
+    /// <summary>True when the statement had a change in cash, or opening and closing cash.</summary>
+    internal bool HasCashChange { get; set; }
     /// <summary>CashDividendsPaid, positive as reported; 0 when the key is missing.</summary>
     internal decimal DividendsPaid { get; set; }
     internal decimal NetIssuanceOfDebt { get; set; }
@@ -32,6 +34,12 @@ internal class CashFlowItem
 
     /// <summary>False for a nearly empty statement, with neither operating cash flow nor net income (V8).</summary>
     internal bool HasOperatingFigures => ReportedOperatingCashFlow is not null || NetIncomeFromContinuingOperations is not null;
+
+    /// <summary>
+    /// False for a nearly empty statement, which would count as a year of 0 (V9). Operating figures without a cash change
+    /// do count: the provider leaves a zero change out for companies that hold no cash.
+    /// </summary>
+    internal bool IsUsableForNetCashFlow => HasCashChange || HasOperatingFigures;
 
     internal decimal NetCashFlow => GrossCashFlow - (NetIssuanceOfDebt + NetIssuanceOfStock + NetIssuanceOfPreferredStock);
     /// <summary>

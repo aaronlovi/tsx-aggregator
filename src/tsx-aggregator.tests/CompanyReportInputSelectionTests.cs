@@ -299,7 +299,7 @@ public class CompanyReportInputSelectionTests {
 
     [Fact]
     public void GrossCashFlow_NeedsBothCashPositions() {
-        (decimal? netCashFlow, List<string> warnings) = NetCashFlowOf(("EndCashPosition", 300m));
+        (decimal? netCashFlow, List<string> warnings) = NetCashFlowOf(("OperatingCashFlow", 70m), ("EndCashPosition", 300m));
         _ = netCashFlow.Should().Be(0m);
         _ = warnings.Should().Contain($"Missing property 'GrossCashFlow'. Report date: {Fy2021}");
     }
