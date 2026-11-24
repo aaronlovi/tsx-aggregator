@@ -151,9 +151,9 @@ public class CompanyReportRoeTests {
 
         _ = Process(report);
 
-        // 2020 has no opening; 2020 -> 2021-06 (181 days) and 2021-06 -> 2023-06 (730 days) are not about a year,
-        // so every year uses its closing equity alone.
-        _ = report.RoeCashFlowEquity.Should().Be(1000m + 1100m + 1300m);
+        // 2020 has no opening; 2021-06 (181 days) is not a full year, so it does not count (V12); 2021-06 -> 2023-06
+        // (730 days) is not about a year, so 2023 uses its closing equity alone.
+        _ = report.RoeCashFlowEquity.Should().Be(1000m + 1300m);
     }
 
     [Fact]

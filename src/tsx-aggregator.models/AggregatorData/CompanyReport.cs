@@ -20,7 +20,7 @@ public class CompanyReport
     private readonly SortedDictionary<DateOnly, CashFlowItem> _annualProcessedCashFlowItems;
 
     // An opening annual balance sheet counts for ROE only if it is about a year before the closing one (decision 24).
-    // The minimum also says whether the latest annual cash-flow statement is a full year (V2).
+    // The minimum also says whether an annual cash-flow statement counts as a year (V12).
     private const int MinDaysBetweenAnnualBalanceSheets = 330;
     private const int MaxDaysBetweenAnnualBalanceSheets = 400;
 
@@ -168,8 +168,8 @@ public class CompanyReport
     {
         TransformOldestFinancialReports(warnings);
         TransformMostRecentFinancialReports(warnings);
-        TransformMostRecentAnnualDividends();
         TransformRawFinancialReports(warnings);
+        TransformMostRecentAnnualDividends();
         CalcReturnOnEquityInputs();
         CalcLatestYear();
     }
@@ -267,17 +267,16 @@ public class CompanyReport
         };
 
     /// <summary>
-    /// Current dividends come from the most recent annual cash flow statement, so they cover a full year like the
+    /// Current dividends come from the most recent annual cash flow statement that counts (V12), so they cover a full year like the
     /// annual averages they are combined with. Quarterly dividend figures are unreliable (decision 18). 0 when that
     /// statement has no CashDividendsPaid.
     /// </summary>
     private void TransformMostRecentAnnualDividends()
     {
-        if (_annualRawCashFlowReports.Count == 0)
+        if (_annualProcessedCashFlowItems.Count == 0)
             return;
 
-        RawReportDataMap mostRecentAnnualCashFlow = _annualRawCashFlowReports.Values.Last();
-        CurDividendsPaid = mostRecentAnnualCashFlow["CashDividendsPaid"] ?? 0;
+        CurDividendsPaid = _annualProcessedCashFlowItems.Values.Last().DividendsPaid;
     }
 
     private void TransformMostRecentFinancialReports(IList<string> warnings)
@@ -437,6 +436,7 @@ public class CompanyReport
             _annualProcessedCashFlowItems.Add(reportDate, cashFlowReport);
         }
 
+        RemoveStatementsThatAreNotAFullYear();
         UseCapExFiledAsInvestments();
         LimitPPESalesToTheMedianYear();
         EstimateMissingRetainedEarnings();
@@ -461,7 +461,7 @@ public class CompanyReport
     }
 
     /// <summary>
-    /// The figures of the newest annual cash-flow statement. Null when it is not a full year after the one before, or is
+    /// The figures of the newest annual cash-flow statement that is a full year after the one before (V12). Null when it is
     /// old; owner earnings also when the statement doesn't count for them, and net cash flow when the statement is nearly
     /// empty. The year before is not used in its place: it would not be recent (V2, V6).
     /// </summary>
@@ -470,19 +470,15 @@ public class CompanyReport
         if (_annualProcessedCashFlowItems.Count == 0)
             return;
 
-        DateOnly[] years = [.. _annualProcessedCashFlowItems.Keys];
-        DateOnly latest = years[^1];
-        bool isFullYear = years.Length == 1 || latest.DayNumber - years[^2].DayNumber >= MinDaysBetweenAnnualBalanceSheets;
-
+        (DateOnly latest, CashFlowItem item) = _annualProcessedCashFlowItems.Last();
         IEnumerable<SortedDictionary<DateOnly, RawReportDataMap>> otherReports = [
             _annualRawIncomeStatements, _annualRawBalanceSheets,
             _nonAnnualRawCashFlowReports, _nonAnnualRawIncomeStatements, _nonAnnualRawBalanceSheets];
         bool isOld = otherReports.Any(reports => reports.Count > 0
             && reports.Keys.Last().DayNumber - latest.DayNumber > MaxDaysFromLatestYearToNewestReport);
-        if (!isFullYear || isOld)
+        if (isOld)
             return;
 
-        CashFlowItem item = _annualProcessedCashFlowItems[latest];
         if (item.IsUsableForOwnerEarnings)
             LatestOwnerEarnings = item.OwnerEarnings;
         if (item.HasOperatingFigures)
@@ -628,6 +624,23 @@ public class CompanyReport
             cashFlowReport.Depletion = rawCashFlowReport["Depletion"]!.Value;
         else if (!hasDepletion)
             LogMissingPropertyWarning(reportDate, "depletion", warnings);
+    }
+
+    /// <summary>
+    /// An annual statement counts only if it is at least <see cref="MinDaysBetweenAnnualBalanceSheets"/> after the last one
+    /// that counted (V12). The provider also files the same report under two dates, interim reports, and in one case
+    /// another company's as annual.
+    /// </summary>
+    private void RemoveStatementsThatAreNotAFullYear()
+    {
+        DateOnly? lastCounted = null;
+        foreach (DateOnly date in _annualProcessedCashFlowItems.Keys.ToList())
+        {
+            if (lastCounted is DateOnly last && date.DayNumber - last.DayNumber < MinDaysBetweenAnnualBalanceSheets)
+                _ = _annualProcessedCashFlowItems.Remove(date);
+            else
+                lastCounted = date;
+        }
     }
 
     /// <summary>

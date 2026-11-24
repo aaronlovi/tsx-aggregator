@@ -272,17 +272,6 @@ public class CompanyReportTests {
         _ = Process(report).LatestOwnerEarnings.Should().Be(100m);
     }
 
-    [Theory]
-    [InlineData(330, true)]
-    [InlineData(329, false)]
-    [InlineData(89, false)] // IMG: an "annual" sheet three months after the one before
-    public void LatestOwnerEarnings_NeedsAFullYear(int daysAfterTheYearBefore, bool usable) {
-        var report = NewReport();
-        report.AddAnnualCashFlowStatement(Fy2021, YearWithOwnerEarnings(90m));
-        report.AddAnnualCashFlowStatement(Fy2021.AddDays(daysAfterTheYearBefore), YearWithOwnerEarnings(40m));
-        _ = Process(report).LatestOwnerEarnings.Should().Be(usable ? 40m : null);
-    }
-
     public static TheoryData<string> NewerReports => [
         "non-annual cash flow", "non-annual income", "non-annual balance sheet", "annual income", "annual balance sheet"];
 
@@ -326,6 +315,83 @@ public class CompanyReportTests {
     public void LatestOwnerEarnings_NewestYearWithoutOperatingCashFlowOrNetIncome_IsNull() {
         CompanyReport report = TwoYearReport();
         report.AddAnnualCashFlowStatement(Fy2022.AddYears(1), CreateRawReport(("NetPPEPurchaseAndSale", -30m)));
+        _ = Process(report).LatestOwnerEarnings.Should().BeNull();
+    }
+
+    // V12: the provider files some annual statements that are not a full year: the same report under two dates (DOO,
+    // DTOL), interim reports (CPKR, PCA), and another company's (IMG). A statement counts only if it is at least 330 days
+    // after the last one that counted.
+
+    [Theory]
+    [InlineData(330, true)]
+    [InlineData(329, false)]
+    [InlineData(31, false)]
+    public void AnnualStatements_CountOnlyAFullYearAfterTheLastOneThatCounted(int daysAfterTheYearBefore, bool counts) {
+        var report = NewReport();
+        report.AddAnnualCashFlowStatement(Fy2021, CreateRawReport(
+            ("OperatingCashFlow", 100m), ("NetPPEPurchaseAndSale", -10m), ("ChangesInCash", 50m), ("CashDividendsPaid", 8m)));
+        report.AddAnnualCashFlowStatement(Fy2021.AddDays(daysAfterTheYearBefore), CreateRawReport(
+            ("OperatingCashFlow", 50m), ("NetPPEPurchaseAndSale", -10m), ("ChangesInCash", 20m), ("CashDividendsPaid", 2m)));
+
+        _ = Process(report);
+
+        _ = report.AverageOwnerEarnings.Should().Be(counts ? 65m : 90m);
+        _ = report.AverageNetCashFlow.Should().Be(counts ? 35m : 50m);
+        _ = report.AverageDividendsPaid.Should().Be(counts ? 5m : 8m);
+        _ = report.CurDividendsPaid.Should().Be(counts ? 2m : 8m);
+        _ = report.LatestOwnerEarnings.Should().Be(counts ? 40m : 90m);
+        _ = report.LatestNetCashFlow.Should().Be(counts ? 20m : 50m);
+        _ = report.NumAnnualProcessedCashFlowReports.Should().Be(counts ? 2 : 1);
+    }
+
+    [Fact]
+    public void AnnualStatements_DistanceIsFromTheLastOneThatCounted_NotFromADroppedOne() {
+        // IMG: its own statements at year end, another company's on 2025-04-30, 2026-01-31 and 2026-04-30.
+        var report = NewReport();
+        report.AddAnnualCashFlowStatement(new(2024, 12, 31), YearWithOwnerEarnings(10m));
+        report.AddAnnualCashFlowStatement(new(2025, 4, 30), YearWithOwnerEarnings(1000m));
+        report.AddAnnualCashFlowStatement(new(2025, 12, 31), YearWithOwnerEarnings(30m)); // 245 days after the dropped one
+        report.AddAnnualCashFlowStatement(new(2026, 1, 31), YearWithOwnerEarnings(1000m));
+        report.AddAnnualCashFlowStatement(new(2026, 4, 30), YearWithOwnerEarnings(1000m));
+
+        _ = Process(report);
+
+        _ = report.AverageOwnerEarnings.Should().Be(20m);
+        _ = report.LatestOwnerEarnings.Should().Be(30m);
+    }
+
+    [Fact]
+    public void AnnualStatements_NotAFullYear_IsNotARoeYear() {
+        var report = NewReport();
+        foreach ((DateOnly date, decimal ownerEarnings) in new[] { (Fy2020, 100m), (Fy2021, 100m), (Fy2021.AddDays(31), 900m) }) {
+            report.AddAnnualCashFlowStatement(date, YearWithOwnerEarnings(ownerEarnings));
+            report.AddAnnualBalanceSheet(date, CreateRawReport(("StockholdersEquity", 1000m)));
+        }
+
+        _ = Process(report);
+
+        _ = report.RoeOwnerEarningsByYear.Should().HaveCount(2).And.OnlyContain(y => y.YearEnd <= Fy2021);
+        _ = report.RoeOwnerEarningsNumerator.Should().Be(200m);
+        _ = report.RoeCashFlowEquity.Should().Be(2000m);
+    }
+
+    [Fact]
+    public void AnnualStatements_NotAFullYear_IsNotInTheMedianOfPPESales() {
+        // V7's limit is the median over the years that count: 0, not 100.
+        var report = NewReport();
+        report.AddAnnualCashFlowStatement(Fy2020, CreateRawReport(("OperatingCashFlow", 200m), ("PurchaseOfPPE", -100m)));
+        report.AddAnnualCashFlowStatement(Fy2020.AddDays(31), CreateRawReport(("OperatingCashFlow", 200m), ("PurchaseOfPPE", -100m), ("SaleOfPPE", 100m)));
+        report.AddAnnualCashFlowStatement(Fy2021, CreateRawReport(("OperatingCashFlow", 200m), ("PurchaseOfPPE", -100m)));
+        report.AddAnnualCashFlowStatement(Fy2022, CreateRawReport(("OperatingCashFlow", 200m), ("PurchaseOfPPE", -100m), ("SaleOfPPE", 100m)));
+        _ = Process(report).AverageOwnerEarnings.Should().Be(100m);
+    }
+
+    [Fact]
+    public void AnnualStatements_NotAFullYear_AStatementThatCountsCanStillBeTooOldForTheLatestYear() {
+        var report = NewReport();
+        report.AddAnnualCashFlowStatement(Fy2021, YearWithOwnerEarnings(90m));
+        report.AddAnnualCashFlowStatement(Fy2021.AddDays(90), YearWithOwnerEarnings(40m));
+        AddNewerReport(report, "non-annual balance sheet", Fy2021.AddDays(461));
         _ = Process(report).LatestOwnerEarnings.Should().BeNull();
     }
 
@@ -470,14 +536,6 @@ public class CompanyReportTests {
     public void LatestNetCashFlow_OldStatement_IsNull() {
         CompanyReport report = TwoYearNetCashFlowReport(("OperatingCashFlow", 100m), ("ChangesInCash", 20m));
         AddNewerReport(report, "non-annual balance sheet", Fy2022.AddDays(461));
-        _ = Process(report).LatestNetCashFlow.Should().BeNull();
-    }
-
-    [Fact]
-    public void LatestNetCashFlow_NotAFullYear_IsNull() {
-        var report = NewReport();
-        report.AddAnnualCashFlowStatement(Fy2021, CreateRawReport(("OperatingCashFlow", 100m), ("ChangesInCash", 50m)));
-        report.AddAnnualCashFlowStatement(Fy2021.AddDays(90), CreateRawReport(("OperatingCashFlow", 100m), ("ChangesInCash", 20m)));
         _ = Process(report).LatestNetCashFlow.Should().BeNull();
     }
 
