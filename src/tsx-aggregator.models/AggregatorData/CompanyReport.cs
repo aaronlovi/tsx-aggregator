@@ -512,7 +512,8 @@ public class CompanyReport
     /// <summary>
     /// The ROE years, oldest first (B11, decision 24): annual cash flow years that pass <paramref name="isRoeYear"/>
     /// and have closing equity. A year's average equity is the mean of its opening and closing annual equity; the
-    /// opening counts only if it is the previous annual balance sheet, about a year earlier, with equity.
+    /// opening is the latest annual balance sheet at least <see cref="MinDaysBetweenAnnualBalanceSheets"/> days earlier, and counts
+    /// only if it is at most <see cref="MaxDaysBetweenAnnualBalanceSheets"/> days earlier and has equity.
     /// </summary>
     private IEnumerable<(DateOnly Date, CashFlowItem Item, decimal AverageEquity)> MatchedRoeYears(Func<CashFlowItem, bool> isRoeYear)
     {
@@ -528,7 +529,9 @@ public class CompanyReport
                 continue;
             }
 
-            KeyValuePair<DateOnly, RawReportDataMap> opening = _annualRawBalanceSheets.LastOrDefault(kv => kv.Key < date);
+            // A sheet less than a year earlier is passed over: another company's or an interim one (IMG, V12).
+            KeyValuePair<DateOnly, RawReportDataMap> opening = _annualRawBalanceSheets
+                .LastOrDefault(kv => date.DayNumber - kv.Key.DayNumber >= MinDaysBetweenAnnualBalanceSheets);
             int daysBetween = date.DayNumber - opening.Key.DayNumber;
             decimal averageEquity = opening.Value is not null
                 && daysBetween is >= MinDaysBetweenAnnualBalanceSheets and <= MaxDaysBetweenAnnualBalanceSheets

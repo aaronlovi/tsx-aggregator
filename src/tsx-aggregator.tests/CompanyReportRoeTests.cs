@@ -157,6 +157,35 @@ public class CompanyReportRoeTests {
     }
 
     [Fact]
+    public void Roe_ABalanceSheetLessThanAYearEarlier_IsPassedOverForTheOpening() {
+        // IMG: another company's annual sheet (2025-04-30) between its own years must not stop 2024 being the opening.
+        var report = NewReport();
+        AddYear(report, new DateOnly(2024, 12, 31), 1000m);
+        AddYear(report, new DateOnly(2025, 4, 30), 9000m); // 120 days later: not a full year (V12)
+        AddYear(report, new DateOnly(2025, 12, 31), 1200m);
+
+        _ = Process(report);
+
+        // 2024: no opening, 1000. 2025: (1000 + 1200) / 2 = 1100; closing alone gave 1200.
+        _ = report.RoeCashFlowEquity.Should().Be(1000m + 1100m);
+        _ = report.RoeOwnerEarningsByYear.Should().HaveCount(2);
+    }
+
+    [Theory]
+    [InlineData(330, 1100)]
+    [InlineData(329, 1200)]
+    public void Roe_OpeningBalanceSheet_CountsFrom330DaysEarlier(int daysEarlier, int expectedAverageEquity) {
+        var report = NewReport();
+        AddBalanceSheet(report, Fy2021.AddDays(-daysEarlier), 1000m);
+        AddYear(report, Fy2021, 1200m);
+
+        _ = Process(report);
+
+        _ = report.RoeOwnerEarningsByYear.Should().ContainSingle();
+        _ = report.RoeOwnerEarningsByYear![0].Roe.Should().Be(100m / expectedAverageEquity);
+    }
+
+    [Fact]
     public void Roe_OpeningBalanceSheetWithoutEquity_UsesClosingEquityAlone() {
         var report = NewReport();
         AddYear(report, Fy2020, 1000m);
