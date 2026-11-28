@@ -242,9 +242,12 @@ public class CompanyFullDetailReport {
 
     /// <summary>
     /// The highest price at which price-to-book is at most 3 and each est. return is at least
-    /// <see cref="MaxPriceTargetReturnPct"/> (12.5x its numerator at 8%).
+    /// <see cref="MaxPriceTargetReturnPct"/> (12.5x its numerator at 8%). Null when that is 0 or less (W-9): negative
+    /// earnings give no price, not a negative one (CF -$8.63, HMMC -$7.15, 2026-11-28).
     /// </summary>
-    public decimal? MaxPrice {
+    public decimal? MaxPrice => FormulaMaxPrice is decimal maxPrice && maxPrice > 0 ? maxPrice : null;
+
+    private decimal? FormulaMaxPrice {
         get {
             if (FinancialScorecard is not null)
                 return FinancialScorecard.MaxPrice;

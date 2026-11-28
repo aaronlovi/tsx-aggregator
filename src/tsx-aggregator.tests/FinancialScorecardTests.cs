@@ -246,6 +246,15 @@ public class FinancialScorecardTests {
     }
 
     [Fact]
+    public void MaxPrice_LowerEarningsBelowZero_IsNoMaxPriceAndNoUpside() {
+        // W-9: a loss-making bank has no max price, not a negative one
+        CompanyFullDetailReport report = Report(inputs: Inputs(Years(netIncome: -20M * M, economic: -20M * M)));
+
+        _ = report.MaxPrice.Should().BeNull();
+        _ = report.PercentageUpside.Should().BeNull();
+    }
+
+    [Fact]
     public void Values_AreShownWithEachCheck() {
         FinancialScorecard scorecard = Report().FinancialScorecard!;
         _ = scorecard.Checks[0].Value.Should().Be(6M);

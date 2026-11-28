@@ -74,6 +74,27 @@ public class CompanyFullDetailReportTests {
             .MaxPrice.Should().Be(12M);
     }
 
+    // W-9: a max price of 0 or less is not a price (CF -$8.63, HMMC -$7.15 on the site, 2026-11-28): no max price, no upside.
+    [Theory]
+    [InlineData(-30, 60, 0)]  // 20 x (-30 + 0) = -600: negative
+    [InlineData(0, 60, 0)]    // 20 x (0 + 0) = 0: zero
+    [InlineData(50, -10, 20)] // owner earnings negative
+    public void MaxPrice_ZeroOrLess_IsNoMaxPriceAndNoUpside(int netCashFlow, int ownerEarnings, int dividends) {
+        var report = Report(averageNetCashFlow: netCashFlow, averageOwnerEarnings: ownerEarnings, curDividendsPaid: dividends);
+
+        _ = report.MaxPrice.Should().BeNull();
+        _ = report.PercentageUpside.Should().BeNull();
+    }
+
+    [Fact]
+    public void MaxPrice_JustAboveZero_IsAPrice() {
+        // 20 x (0.05 + 0) = 1 -> 0.01 a share; upside (0.01 - 10) / 10 = -99.9%
+        var report = Report(averageNetCashFlow: 0.05M, averageOwnerEarnings: 60M, curDividendsPaid: 0M);
+
+        _ = report.MaxPrice.Should().Be(0.01M);
+        _ = report.PercentageUpside.Should().Be(-99.9M);
+    }
+
     [Fact]
     public void DividendPayer_PassesCashFlowReturnCheck() {
         // 4% before dividends are added back, 6% after.
