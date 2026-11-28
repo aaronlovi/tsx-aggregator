@@ -24,7 +24,7 @@
     </div>
     @if (companyDetails.currencyRate !== 1) {
       <div class="currency-note">
-        Reported in {{ companyDetails.reportingCurrency }}; the figures are converted at {{ companyDetails.currencyRate | number:'1.4-4' }} into the currency of the price.
+        Reported in {{ companyDetails.reportingCurrency }}; figures converted at {{ companyDetails.currencyRate | number:'1.2-4' }} into the currency of the price.
       </div>
     }
     <div class="table-container">
@@ -463,22 +463,22 @@
           mostly deposits, premiums or investments moving through. Earnings are net income to common and economic earnings (change in
           equity + dividends − issuance), both without gains on businesses and property sold, averaged over the last 5 years.
         </p>
-        <table class="mat-table data-table">
+        <table class="financial-scorecard__table">
           <thead>
-            <tr class="mat-row data-table__row">
-              <th class="mat-header-cell data-table__header">#</th>
-              <th class="mat-header-cell data-table__header">Check</th>
-              <th class="mat-header-cell data-table__header">Figure</th>
-              <th class="mat-header-cell data-table__header">Pass?</th>
+            <tr>
+              <th class="financial-scorecard__number">#</th>
+              <th class="financial-scorecard__check">Check</th>
+              <th class="financial-scorecard__figure">Figure</th>
+              <th class="financial-scorecard__result">Pass?</th>
             </tr>
           </thead>
           <tbody>
             @for (check of scorecard.checks; track check.number) {
-              <tr class="mat-row data-table__row">
-                <td class="mat-cell data-table__data">{{ check.number }}</td>
-                <td class="mat-cell data-table__data">{{ check.name }}</td>
-                <td class="mat-cell data-table__data data-table__data--numeric">{{ financialValue(check) }}</td>
-                <td class="mat-cell data-table__data data-table__data--score" [ngClass]="checkClass(check.result)">{{ checkLabel(check.result) }}</td>
+              <tr>
+                <td class="financial-scorecard__number">{{ check.number }}</td>
+                <td class="financial-scorecard__check">{{ check.name }}</td>
+                <td class="financial-scorecard__figure">{{ financialValue(check) }}</td>
+                <td class="financial-scorecard__result data-table__data--score" [ngClass]="checkClass(check.result)">{{ checkLabel(check.result) }}</td>
               </tr>
             }
           </tbody>

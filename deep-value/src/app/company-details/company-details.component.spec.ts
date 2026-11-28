@@ -146,7 +146,7 @@ describe('CompanyDetailsComponent', () => {
 
     const note = (fixture.nativeElement as HTMLElement).querySelector('.currency-note');
     expect(note?.textContent?.replace(/\s+/g, ' ').trim())
-      .toBe('Reported in USD; the figures are converted at 1.4000 into the currency of the price.');
+      .toBe('Reported in USD; figures converted at 1.40 into the currency of the price.');
   });
 
   it('has no currency note when the figures were not converted', () => {

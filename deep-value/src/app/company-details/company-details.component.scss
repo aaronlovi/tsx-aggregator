@@ -143,10 +143,22 @@ div.table-container {
     }
 }
 
+// Lined up with the heading, the links and the table (20px; 12px on phones)
 .currency-note {
-  margin: 0.25rem 0 0.5rem;
-  font-size: 0.9em;
-  opacity: 0.8;
+  margin: -4px 20px 16px;
+  padding: 6px 10px;
+  border-left: 3px solid #1976d2;
+  background: rgba(25, 118, 210, 0.06);
+  font-size: 13px;
+  line-height: 18px;
+  color: rgba(0, 0, 0, 0.7);
+}
+
+@media (max-width: 768px) {
+  .currency-note {
+    margin-left: 12px;
+    margin-right: 12px;
+  }
 }
 
 .ordinary-not-scored,
@@ -161,11 +173,67 @@ div.table-container {
 }
 
 .financial-scorecard {
-  margin-top: 1.5rem;
+  margin: 1.5rem 20px 0;
+}
+
+// Its own layout: the main table's fixed 8% cells and right-aligned headers don't suit a four-column list.
+.financial-scorecard__table {
+  border-collapse: collapse;
+  width: 100%;
+  max-width: 60rem;
+  font-size: 12px;
+  line-height: 16px;
+
+  th,
+  td {
+    padding: 6px 8px;
+    border-bottom: 1px solid rgba(0, 0, 0, 0.12);
+    vertical-align: middle;
+  }
+
+  th {
+    font-weight: 600;
+  }
+}
+
+.financial-scorecard__number {
+  width: 2.5rem;
+  text-align: right;
+}
+
+.financial-scorecard__check {
+  text-align: left;
+}
+
+.financial-scorecard__figure {
+  width: 10rem;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.financial-scorecard__result {
+  width: 4rem;
+  text-align: center;
+}
+
+@media (max-width: 768px) {
+  .financial-scorecard {
+    margin: 1.5rem 8px 0;
+  }
+
+  .financial-scorecard__figure {
+    width: auto;
+  }
+}
+
+.financial-scorecard h3 {
+  margin: 0 0 8px;
 }
 
 .financial-scorecard__note {
   max-width: 60rem;
-  font-size: 0.9em;
-  opacity: 0.8;
+  margin: 0 0 12px;
+  font-size: 13px;
+  line-height: 18px;
+  color: rgba(0, 0, 0, 0.7);
 }
