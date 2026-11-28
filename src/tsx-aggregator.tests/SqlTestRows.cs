@@ -15,7 +15,7 @@ internal static class SqlTestRows {
 
     /// <summary>Empties every table that references an instrument, then the instruments themselves (foreign keys).</summary>
     public static async Task ClearAll(PostgresTestDatabase db) =>
-        _ = await db.Scalar("DELETE FROM instrument_events; DELETE FROM instrument_prices; DELETE FROM instrument_reports;"
+        _ = await db.Scalar("DELETE FROM reporting_currency_overrides; DELETE FROM instrument_events; DELETE FROM instrument_prices; DELETE FROM instrument_reports;"
             + " DELETE FROM processed_instrument_reports; DELETE FROM raw_instrument_processing_state; DELETE FROM instruments");
 
     public static async Task AddInstrument(PostgresTestDatabase db, long instrumentId, string symbol,

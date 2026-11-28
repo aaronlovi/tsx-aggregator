@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
@@ -83,6 +84,30 @@ public sealed class DbmInMemory : IDbmService {
         lock (_data) {
             return ValueTask.FromResult<(Result, IReadOnlyList<RequeueCandidateDto>)>((Result.SUCCESS, _data.GetRequeueCandidates()));
         }
+    }
+
+    // Reporting-currency overrides (X1): current ones only, by instrument id
+    private readonly Dictionary<long, ReportingCurrencyOverrideDto> _currencyOverrides = [];
+
+    public ValueTask<(Result, IReadOnlyList<ReportingCurrencyOverrideDto>)> GetReportingCurrencyOverrides(CancellationToken ct) {
+        lock (_currencyOverrides) {
+            return ValueTask.FromResult<(Result, IReadOnlyList<ReportingCurrencyOverrideDto>)>(
+                (Result.SUCCESS, [.. _currencyOverrides.Values.OrderBy(o => o.InstrumentSymbol, StringComparer.Ordinal)]));
+        }
+    }
+
+    public ValueTask<Result> SetReportingCurrencyOverride(long instrumentId, string? currency, string reason, DateTimeOffset now, CancellationToken ct) {
+        string symbol;
+        lock (_data) {
+            symbol = _data.GetRequeueCandidates().FirstOrDefault(c => c.InstrumentId == instrumentId)?.InstrumentSymbol ?? string.Empty;
+        }
+        lock (_currencyOverrides) {
+            if (currency is null)
+                _ = _currencyOverrides.Remove(instrumentId);
+            else
+                _currencyOverrides[instrumentId] = new ReportingCurrencyOverrideDto(instrumentId, symbol, currency, reason, now);
+        }
+        return ValueTask.FromResult(Result.SUCCESS);
     }
 
     public ValueTask<Result> InsertRawDataChangedEvents(IReadOnlyCollection<long> instrumentIds, CancellationToken ct) {

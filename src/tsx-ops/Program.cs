@@ -20,6 +20,7 @@ public static class Program {
         new RequeueCommand(),
         new MergedReportsCommand(),
         new PriorityCommand(),
+        new CurrencyOverrideCommand(),
     ];
 
     public static async Task<int> Main(string[] args) {

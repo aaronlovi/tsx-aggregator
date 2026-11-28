@@ -20,7 +20,8 @@ internal sealed record SnapshotInstrument(
     long NumShares,
     int NumAnnualCashFlowReports,
     string? Sector,
-    string? Industry);
+    string? Industry,
+    string? ReportingCurrencyOverride = null);
 
 /// <summary>
 /// Turns the fields read back from a processed report into one snapshot row, building the
@@ -92,7 +93,7 @@ internal static class SnapshotRowBuilder {
     // A missing figure is an empty cell; a check with missing inputs is N (W1).
     public static Dictionary<string, string> Build(SnapshotInstrument instrument, ProcessedReportFields reported, ScoringOptions scoring) {
         // In the currency the price is in, as tsx-aggregator sends them to the web API (X1)
-        ProcessedReportFields fields = reported.InListingCurrency(instrument.InstrumentSymbol, scoring);
+        ProcessedReportFields fields = reported.InListingCurrency(instrument.InstrumentSymbol, scoring, instrument.ReportingCurrencyOverride);
         var report = new CompanyFullDetailReport(
             exchange: instrument.Exchange,
             companySymbol: instrument.CompanySymbol,

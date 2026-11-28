@@ -164,10 +164,10 @@ public class StocksDataRequestsProcessor : BackgroundService, IStocksDataRequest
 
     private static GetStocksDataReplyItem BuildReplyItem(string exchange, ProcessedFullInstrumentReportDto dto, ProcessedReportFields reported, ScoringOptions scoring) {
         // In the currency the price is in (X1)
-        ProcessedReportFields fields = reported.InListingCurrency(dto.InstrumentSymbol, scoring);
+        ProcessedReportFields fields = reported.InListingCurrency(dto.InstrumentSymbol, scoring, dto.ReportingCurrencyOverride);
         var item = new GetStocksDataReplyItem() {
             ReportingCurrency = fields.ReportingCurrency ?? string.Empty,
-            CurrencyRate = reported.CurrencyRate(dto.InstrumentSymbol, scoring),
+            CurrencyRate = reported.CurrencyRate(dto.InstrumentSymbol, scoring, dto.ReportingCurrencyOverride),
             Exchange = exchange,
             CompanySymbol = dto.CompanySymbol,
             InstrumentSymbol = dto.InstrumentSymbol,

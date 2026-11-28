@@ -23,6 +23,11 @@ public interface IDbmService {
     ValueTask<(Result, IReadOnlyList<RequeueCandidateDto>)> GetRequeueCandidates(CancellationToken ct);
     /// <summary>Queues one unprocessed RawDataChanged event per instrument, so the Aggregator rebuilds its report.</summary>
     ValueTask<Result> InsertRawDataChangedEvents(IReadOnlyCollection<long> instrumentIds, CancellationToken ct);
+
+    /// <summary>The current reporting-currency overrides of listed instruments (X1).</summary>
+    ValueTask<(Result, IReadOnlyList<ReportingCurrencyOverrideDto>)> GetReportingCurrencyOverrides(CancellationToken ct);
+    /// <summary>Sets an instrument's reporting-currency override, or clears it when <paramref name="currency"/> is null (X1).</summary>
+    ValueTask<Result> SetReportingCurrencyOverride(long instrumentId, string? currency, string reason, DateTimeOffset now, CancellationToken ct);
     /// <summary>
     /// Current raw reports of listed instruments that share a calendar year (annual) or quarter (others) with another
     /// current report of their type, or whose JSON has another report date (tsx-ops merged-reports).

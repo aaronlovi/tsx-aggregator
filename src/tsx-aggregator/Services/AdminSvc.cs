@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using dbm_persistence;
+using Google.Protobuf.WellKnownTypes;
 using Grpc.Core;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -217,5 +218,76 @@ internal sealed class AdminSvc : AdminService.AdminServiceBase {
         if (IsRunning(service))
             return (Result.SUCCESS, service.IsPaused);
         return await _dbm.GetCommonServiceState(service.ServiceName, ct);
+    }
+
+    public override async Task<GetCurrencyOverridesReply> GetCurrencyOverrides(GetCurrencyOverridesRequest request, ServerCallContext context) {
+        try {
+            (Result res, IReadOnlyList<ReportingCurrencyOverrideDto> overrides) = await _dbm.GetReportingCurrencyOverrides(context.CancellationToken);
+            if (!res.Success)
+                return new GetCurrencyOverridesReply { Success = false, ErrorMessage = res.ErrMsg };
+
+            var reply = new GetCurrencyOverridesReply { Success = true };
+            reply.Overrides.AddRange(overrides.Select(o => new CurrencyOverride {
+                InstrumentSymbol = o.InstrumentSymbol,
+                Currency = o.Currency,
+                Reason = o.Reason,
+                CreatedDate = Timestamp.FromDateTimeOffset(o.CreatedDate),
+            }));
+            return reply;
+        } catch (OperationCanceledException) {
+            return new GetCurrencyOverridesReply { Success = false, ErrorMessage = "Canceled" };
+        } catch (Exception ex) {
+            _logger.LogError(ex, "AdminSvc - GetCurrencyOverrides failed");
+            return new GetCurrencyOverridesReply { Success = false, ErrorMessage = ex.Message };
+        }
+    }
+
+    /// <summary>
+    /// Sets or clears a listed instrument's reporting-currency override (X1). The currency must be one with a rate, so
+    /// the figures can be converted; a reason is required when setting.
+    /// </summary>
+    public override async Task<SetCurrencyOverrideReply> SetCurrencyOverride(SetCurrencyOverrideRequest request, ServerCallContext context) {
+        CancellationToken ct = context.CancellationToken;
+        string symbol = request.InstrumentSymbol.Trim().ToUpperInvariant();
+        string currency = request.Currency.Trim().ToUpperInvariant();
+        string reason = request.Reason.Trim();
+        bool clear = currency.Length == 0;
+
+        if (!clear && !ScoringOptions.CurrenciesWithRates.Contains(currency))
+            return new SetCurrencyOverrideReply { Success = false, ErrorMessage = $"{currency} has no rate: use one of {string.Join(", ", ScoringOptions.CurrenciesWithRates)}" };
+        if (!clear && reason.Length == 0)
+            return new SetCurrencyOverrideReply { Success = false, ErrorMessage = "Give a reason (where the currency was checked)" };
+
+        try {
+            (Result res, IReadOnlyList<RequeueCandidateDto> instruments) = await _dbm.GetRequeueCandidates(ct);
+            if (!res.Success)
+                return new SetCurrencyOverrideReply { Success = false, ErrorMessage = res.ErrMsg };
+            RequeueCandidateDto? instrument = instruments.FirstOrDefault(i => string.Equals(i.InstrumentSymbol, symbol, StringComparison.Ordinal));
+            if (instrument is null)
+                return new SetCurrencyOverrideReply { Success = false, ErrorMessage = $"{symbol} is not a listed instrument" };
+
+            (res, IReadOnlyList<ReportingCurrencyOverrideDto> overrides) = await _dbm.GetReportingCurrencyOverrides(ct);
+            if (!res.Success)
+                return new SetCurrencyOverrideReply { Success = false, ErrorMessage = res.ErrMsg };
+            string previous = overrides.FirstOrDefault(o => o.InstrumentId == instrument.InstrumentId)?.Currency ?? string.Empty;
+
+            var reply = new SetCurrencyOverrideReply { Success = true, PreviousCurrency = previous };
+            if (!request.Execute || (clear && previous.Length == 0))
+                return reply;
+
+            _logger.LogWarning("AdminSvc - reporting currency override for {Symbol}: {Previous} -> {Currency} ({Reason})",
+                symbol, previous.Length == 0 ? "(none)" : previous, clear ? "(none)" : currency, reason);
+            res = await _dbm.SetReportingCurrencyOverride(instrument.InstrumentId, clear ? null : currency, reason, DateTimeOffset.UtcNow, ct);
+            if (!res.Success)
+                return new SetCurrencyOverrideReply { Success = false, ErrorMessage = res.ErrMsg };
+
+            reply.Executed = true;
+            return reply;
+        } catch (OperationCanceledException) {
+            return new SetCurrencyOverrideReply { Success = false, ErrorMessage = "Canceled" };
+        } catch (Exception ex) {
+            _logger.LogError(ex, "AdminSvc - SetCurrencyOverride failed");
+            return new SetCurrencyOverrideReply { Success = false, ErrorMessage = ex.Message };
+        }
     }
 }

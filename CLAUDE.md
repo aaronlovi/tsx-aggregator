@@ -43,6 +43,7 @@ dotnet run --project tsx-ops -- service pause RawCollector --execute   # dry run
 dotnet run --project tsx-ops -- events                       # Aggregator event queue: pending/stuck by type
 dotnet run --project tsx-ops -- requeue --all --execute       # rebuild processed reports (dry run without --execute)
 dotnet run --project tsx-ops -- merged-reports                # raw reports merged with another before R31 (--execute resets them)
+dotnet run --project tsx-ops -- currency-override show       # reporting-currency overrides where TMX's tag is wrong (set/clear need --execute)
 ```
 
 ### Frontend (Angular)
@@ -110,7 +111,7 @@ Each can be toggled on/off via `HostedServices` in appsettings.json:
 
 ### Operations CLI (tsx-ops/)
 
-Separate executable for operations-support work against a running system, with one subcommand per task (`snapshot`, `diff`, `service`, `events`, `requeue`, `merged-reports`, `priority`). Add new operational tools as `tsx-ops` commands rather than new executables. Conventions:
+Separate executable for operations-support work against a running system, with one subcommand per task (`snapshot`, `diff`, `service`, `events`, `requeue`, `merged-reports`, `priority`, `currency-override`). Add new operational tools as `tsx-ops` commands rather than new executables. Conventions:
 - Read-only commands run all queries in one `REPEATABLE READ READ ONLY` transaction (`Db/OpsDb.cs`).
 - Never use `DbmService`: its constructor runs migrations.
 - Data goes to stdout or files, logs go to stderr. Exit codes: 0 ok, 1 error, 2 usage.
@@ -153,7 +154,7 @@ Google Sheets --> QuoteService (prices)       v
 - `Aggregator.GrpcUrl` (stock-market-webapi) -- tsx-aggregator's gRPC address (default `http://localhost:7001`); `run.sh` sets it from `GRPC_PORT`
 - `HostedServices` -- Toggle individual background services
 - `FeatureFlags` -- Feature toggles (e.g., `CheckExistingRawReportUpdates`)
-- `Scoring` -- Check 16 settings: `RoeConsistencyMinYears` (4), `RoeConsistencyWindowYears` (5), `RoeConsistencyMinUsableYears` (3); max price: `MaxPriceTargetReturnPct` (8, the checks stay at 5%); X1: `ConvertToListingCurrency` (true) converts a company's figures from its reporting currency into its listing currency (CAD, USD for `.U`) at `CadPerUsd`, `CadPerAud`, `CadPerEur` before scoring; tsx-ops reads the same keys. Top-score cutoff is 14 of 16 (`ScoringOptions.TopScoreCutoff`); a company whose newest report is over 18 months old stays off the top list (`StaleReportMonths`, `CompanyFullDetailReport.IsTopScore`); banks, lenders, insurers and investment companies are scored on the financial scorecard instead (V5: `FinancialGroups` maps TMX sector/industry plus symbol exceptions, `FinancialScorecard`, inputs `CompanyReport.Financial`)
+- `Scoring` -- Check 16 settings: `RoeConsistencyMinYears` (4), `RoeConsistencyWindowYears` (5), `RoeConsistencyMinUsableYears` (3); max price: `MaxPriceTargetReturnPct` (8, the checks stay at 5%); X1: `ConvertToListingCurrency` (true) converts a company's figures from its reporting currency into its listing currency (CAD, USD for `.U`) at `CadPerUsd`, `CadPerAud`, `CadPerEur` before scoring (where TMX's currency tag is wrong, a per-instrument override in `reporting_currency_overrides`, set with `tsx-ops currency-override`); tsx-ops reads the same keys. Top-score cutoff is 14 of 16 (`ScoringOptions.TopScoreCutoff`); a company whose newest report is over 18 months old stays off the top list (`StaleReportMonths`, `CompanyFullDetailReport.IsTopScore`); banks, lenders, insurers and investment companies are scored on the financial scorecard instead (V5: `FinancialGroups` maps TMX sector/industry plus symbol exceptions, `FinancialScorecard`, inputs `CompanyReport.Financial`)
 - `GoogleCredentials` -- Google Sheets API config for price quotes
 
 ## Database

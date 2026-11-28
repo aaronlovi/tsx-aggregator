@@ -2,6 +2,8 @@ syntax = "proto3";
 
 option csharp_namespace = "tsx_aggregator.Services";
 
+import "google/protobuf/timestamp.proto";
+
 // Operations-support endpoints on tsx-aggregator, used by tsx-ops. Kept separate from StockDataService
 // (the data API used by stock-market-webapi) so the operations surface can be secured or bound separately later.
 service AdminService {
@@ -20,6 +22,42 @@ service AdminService {
     // the repairable ones as not current, so the next scrape inserts clean copies. Queues a rebuild for each instrument
     // that lost a report. Without execute it only reports what it would do.
     rpc RepairMergedReports(RepairMergedReportsRequest) returns (RepairMergedReportsReply);
+
+    // The reporting-currency overrides: a company's currency where TMX's CURRENCY tag is wrong (code review X1).
+    rpc GetCurrencyOverrides(GetCurrencyOverridesRequest) returns (GetCurrencyOverridesReply);
+
+    // Set an instrument's override, or clear it (empty currency). It applies on the next read of the company's report;
+    // no rebuild is needed. Without execute it only reports what it would do.
+    rpc SetCurrencyOverride(SetCurrencyOverrideRequest) returns (SetCurrencyOverrideReply);
+}
+
+message GetCurrencyOverridesRequest {}
+
+message CurrencyOverride {
+    string instrument_symbol = 1;
+    string currency = 2;  // ISO 4217, e.g. USD
+    string reason = 3;
+    google.protobuf.Timestamp created_date = 4;
+}
+
+message GetCurrencyOverridesReply {
+    bool success = 1;
+    string error_message = 2;
+    repeated CurrencyOverride overrides = 3;  // By symbol
+}
+
+message SetCurrencyOverrideRequest {
+    string instrument_symbol = 1;  // Case-insensitive
+    string currency = 2;           // Empty: clear the override
+    string reason = 3;             // Required when setting
+    bool execute = 4;              // False: dry run
+}
+
+message SetCurrencyOverrideReply {
+    bool success = 1;
+    string error_message = 2;
+    bool executed = 3;
+    string previous_currency = 4;  // The override before the change; empty: none (TMX's tag was used)
 }
 
 message GetServiceStatusRequest {}

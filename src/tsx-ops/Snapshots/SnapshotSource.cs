@@ -19,8 +19,9 @@ internal static class SnapshotSource {
     /// </summary>
     private const string InstrumentsSql = """
         SELECT i.instrument_id, i.exchange, i.company_symbol, i.company_name, i.instrument_symbol, i.instrument_name,
-               ip.price_per_share, ip.num_shares, cf.num_annual_cash_flow_reports, i.sector, i.industry
+               ip.price_per_share, ip.num_shares, cf.num_annual_cash_flow_reports, i.sector, i.industry, o.currency
         FROM instruments i
+        LEFT JOIN reporting_currency_overrides o ON o.instrument_id = i.instrument_id AND o.obsoleted_date IS NULL
         JOIN instrument_prices ip ON ip.instrument_id = i.instrument_id AND ip.obsoleted_date IS NULL
         JOIN (SELECT instrument_id, COUNT(*)::int AS num_annual_cash_flow_reports
               FROM instrument_reports
@@ -65,7 +66,8 @@ internal static class SnapshotSource {
                 NumShares: reader.GetInt64(7),
                 NumAnnualCashFlowReports: reader.GetInt32(8),
                 Sector: reader.IsDBNull(9) ? null : reader.GetString(9),
-                Industry: reader.IsDBNull(10) ? null : reader.GetString(10)));
+                Industry: reader.IsDBNull(10) ? null : reader.GetString(10),
+                ReportingCurrencyOverride: reader.IsDBNull(11) ? null : reader.GetString(11)));
         }
 
         return instruments;

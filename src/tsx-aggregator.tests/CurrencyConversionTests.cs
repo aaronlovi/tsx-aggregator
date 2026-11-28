@@ -138,4 +138,41 @@ public class CurrencyConversionTests {
         _ = scoring.CadPerAud.Should().Be(0.9m);
         _ = scoring.CadPerEur.Should().Be(1.5m);
     }
+
+    // TMX's CURRENCY tag can be wrong on the latest sheet (HMMC: USD since 2025-12-31, its quarterly sheets say CAD);
+    // the override comes from reporting_currency_overrides with the report's row
+
+    [Fact]
+    public void Override_ReplacesTheTaggedCurrency_AndIsShown() {
+        ProcessedReportFields tagged = UsdFields with { ReportingCurrency = "CAD" };
+        var scoring = new ScoringOptions { CadPerUsd = 1.40m };
+
+        ProcessedReportFields converted = tagged.InListingCurrency("HMMC", scoring, currencyOverride: "USD");
+
+        _ = converted.CurBookValue.Should().Be(1_190);
+        _ = converted.ReportingCurrency.Should().Be("USD");
+        _ = tagged.CurrencyRate("HMMC", scoring, currencyOverride: "USD").Should().Be(1.40m);
+    }
+
+    [Fact]
+    public void Override_ToTheListingCurrency_IsNotConvertedButShown() {
+        ProcessedReportFields shown = UsdFields.InListingCurrency("XYZ", new ScoringOptions(), currencyOverride: "CAD");
+
+        _ = shown.CurBookValue.Should().Be(850);
+        _ = shown.ReportingCurrency.Should().Be("CAD");
+    }
+
+    [Fact]
+    public void Override_SwitchedOff_IsLeftAsIs() {
+        ProcessedReportFields tagged = UsdFields with { ReportingCurrency = "CAD" };
+        _ = tagged.InListingCurrency("HMMC", new ScoringOptions { ConvertToListingCurrency = false }, currencyOverride: "USD")
+            .Should().Be(tagged);
+    }
+
+    [Fact]
+    public void Override_ACurrencyWithoutARate_IsNotConverted() {
+        ProcessedReportFields shown = UsdFields.InListingCurrency("XYZ", Rates, currencyOverride: "GBP");
+        _ = shown.CurBookValue.Should().Be(850);
+        _ = shown.ReportingCurrency.Should().Be("GBP");
+    }
 }

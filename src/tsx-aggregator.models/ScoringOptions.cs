@@ -55,6 +55,9 @@ public class ScoringOptions {
     /// <summary>Canadian dollars per euro (X1; BRAG). About 1.56 in late November 2026.</summary>
     public decimal CadPerEur { get; set; } = 1.56M;
 
+    /// <summary>The currencies with a rate (<see cref="CadPer"/>).</summary>
+    public static readonly string[] CurrenciesWithRates = ["CAD", "USD", "AUD", "EUR"];
+
     /// <summary>Canadian dollars per unit of <paramref name="currency"/>; null for a currency without a rate.</summary>
     public decimal? CadPer(string? currency) => currency switch {
         "CAD" => 1M,

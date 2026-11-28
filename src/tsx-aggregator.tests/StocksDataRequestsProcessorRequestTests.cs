@@ -296,6 +296,19 @@ public sealed class StocksDataRequestsProcessorRequestTests : IAsyncLifetime {
     }
 
     [Fact]
+    public async Task StocksRequest_CurrencyOverride_ConvertsAndShowsTheOverride() {
+        // HMMC's sheets say CAD; it reports in USD (reporting_currency_overrides, read with the report)
+        JsonObject json = FullReportJson();
+        json["ReportingCurrency"] = "CAD";
+        SetupStocks(Dto("HMMC", json.ToJsonString()) with { InstrumentSymbol = "HMMC", ReportingCurrencyOverride = "USD" });
+        GetStocksDataReplyItem item = (await RequestStocks()).StocksData.Should().ContainSingle().Subject;
+
+        item.CurrentLongTermDebt.Should().Be(1_183_000_000);
+        item.ReportingCurrency.Should().Be("USD");
+        ((decimal)item.CurrencyRate).Should().Be(1.40m);
+    }
+
+    [Fact]
     public async Task StocksRequest_CadReporter_HasRateOne() {
         GetStocksDataReplyItem item = await RequestSingleItem(FullReportJson());
 

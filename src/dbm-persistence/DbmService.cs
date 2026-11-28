@@ -122,6 +122,17 @@ public sealed class DbmService : IDisposable, IDbmService {
         return (res, stmt.Candidates);
     }
 
+    public async ValueTask<(Result, IReadOnlyList<ReportingCurrencyOverrideDto>)> GetReportingCurrencyOverrides(CancellationToken ct) {
+        var stmt = new GetReportingCurrencyOverridesStmt();
+        DbStmtResult res = await _exec.ExecuteWithRetry(stmt, ct);
+        return (res, stmt.Overrides);
+    }
+
+    public async ValueTask<Result> SetReportingCurrencyOverride(long instrumentId, string? currency, string reason, DateTimeOffset now, CancellationToken ct) {
+        var stmt = new SetReportingCurrencyOverrideStmt(instrumentId, currency, reason, now.UtcDateTime);
+        return await _exec.ExecuteWithRetry(stmt, ct);
+    }
+
     public async ValueTask<Result> InsertRawDataChangedEvents(IReadOnlyCollection<long> instrumentIds, CancellationToken ct) {
         if (instrumentIds.Count == 0)
             return Result.SUCCESS;

@@ -58,7 +58,17 @@ public record ProcessedFullInstrumentReportDto(
     DateTimeOffset? LastUpdatedDate = null,
     // TMX's classification (V5: the financial scorecard); null before the instrument's first scrape with it
     string? Sector = null,
-    string? Industry = null);
+    string? Industry = null,
+    // The reporting currency to use where TMX's tag is wrong (X1, reporting_currency_overrides); null: the tag
+    string? ReportingCurrencyOverride = null);
+
+/// <summary>A current row of reporting_currency_overrides, for a listed instrument (X1).</summary>
+public record ReportingCurrencyOverrideDto(
+    long InstrumentId,
+    string InstrumentSymbol,
+    string Currency,
+    string Reason,
+    DateTimeOffset CreatedDate);
 
 public record InstrumentDto : InstrumentKey {
     // List of company name exceptions that are not considered mutual funds despite naming conventions
