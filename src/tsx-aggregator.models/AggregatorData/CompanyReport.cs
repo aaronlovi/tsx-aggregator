@@ -163,6 +163,7 @@ public class CompanyReport
 
     public void ProcessReports(IList<string> warnings)
     {
+        RemoveAnnualSetsReplacedAtTheUsualYearEnd();
         TransformOldestFinancialReports(warnings);
         TransformMostRecentFinancialReports(warnings);
         TransformRawFinancialReports(warnings);
@@ -748,6 +749,39 @@ public class CompanyReport
             cashFlowReport.Depletion = rawCashFlowReport["Depletion"]!.Value;
         else if (!hasDepletion)
             LogMissingPropertyWarning(reportDate, "depletion", warnings);
+    }
+
+    /// <summary>
+    /// An annual report set at a month the company uses once, followed less than
+    /// <see cref="MinDaysBetweenAnnualBalanceSheets"/> days later by a statement at its usual year-end month, is not one of
+    /// its years (V12b): its cash flow, balance sheet and income statement are all left out, before V12 and before the
+    /// oldest balance sheet is chosen. The usual month is the one most of its annual cash-flow statements end in; with a
+    /// tie there is none. CF: another company's 2022-12-31 set before its fiscal 2023-03-31; OGI: a quarter filed as
+    /// annual; DOO: fiscal 2023 also filed under 2022-12-31. A month used twice is an old year end (EQB), and an odd set
+    /// after the usual month (an interim report filed as annual) is left to V12. A known limit: a change of year end with
+    /// only one year at the old month stored looks the same, and that year is left out (none on the 2026-11-28 data).
+    /// </summary>
+    private void RemoveAnnualSetsReplacedAtTheUsualYearEnd()
+    {
+        List<DateOnly> dates = [.. _annualRawCashFlowReports.Keys];
+        List<(int Month, int Count)> months = [.. dates.GroupBy(d => d.Month)
+            .Select(g => (g.Key, g.Count())).OrderByDescending(m => m.Item2)];
+        if (months.Count < 2 || months[0].Count == months[1].Count)
+            return;
+
+        int usualMonth = months[0].Month;
+        foreach (DateOnly date in dates)
+        {
+            bool monthUsedOnce = months.Single(m => m.Month == date.Month).Count == 1;
+            bool replacedSoonAfter = dates.Any(later => later.Month == usualMonth && later > date
+                && later.DayNumber - date.DayNumber < MinDaysBetweenAnnualBalanceSheets);
+            if (date.Month != usualMonth && monthUsedOnce && replacedSoonAfter)
+            {
+                _ = _annualRawCashFlowReports.Remove(date);
+                _ = _annualRawBalanceSheets.Remove(date);
+                _ = _annualRawIncomeStatements.Remove(date);
+            }
+        }
     }
 
     /// <summary>

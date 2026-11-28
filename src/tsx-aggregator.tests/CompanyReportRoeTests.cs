@@ -144,6 +144,7 @@ public class CompanyReportRoeTests {
     public void Roe_OpeningBalanceSheetNotAboutAYearEarlier_UsesClosingEquityAlone() {
         var report = NewReport();
         var stubYearEnd = new DateOnly(2021, 6, 30); // fiscal year-end change: 181 days after the previous one
+        AddYear(report, Fy2019, 900m); // two December year ends, so December is an old year end, not an odd one (V12b)
         AddYear(report, Fy2020, 1000m);
         AddYear(report, stubYearEnd, 1100m);
         var afterGap = new DateOnly(2023, 6, 30); // 730 days later: the years in between are missing
@@ -151,9 +152,9 @@ public class CompanyReportRoeTests {
 
         _ = Process(report);
 
-        // 2020 has no opening; 2021-06 (181 days) is not a full year, so it does not count (V12); 2021-06 -> 2023-06
-        // (730 days) is not about a year, so 2023 uses its closing equity alone.
-        _ = report.RoeCashFlowEquity.Should().Be(1000m + 1300m);
+        // 2019 has no opening; 2020 averages 900 and 1000; 2021-06 (181 days) is not a full year, so it does not count
+        // (V12); 2021-06 -> 2023-06 (730 days) is not about a year, so 2023 uses its closing equity alone.
+        _ = report.RoeCashFlowEquity.Should().Be(900m + 950m + 1300m);
     }
 
     [Fact]

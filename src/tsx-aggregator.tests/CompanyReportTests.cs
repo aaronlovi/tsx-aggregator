@@ -395,6 +395,121 @@ public class CompanyReportTests {
         _ = Process(report).LatestOwnerEarnings.Should().BeNull();
     }
 
+    // V12b: V12 keeps the earlier of two statements under 330 days apart, so an odd set before the real year drops the
+    // real year. CF (March year end): another company's 2022-12-31 set, 90 days before its fiscal 2023. OGI: a quarter
+    // filed as annual (2022-11-30) before a 13-month fiscal 2023. DOO: fiscal 2023 also filed under 2022-12-31.
+
+    /// <summary>A complete annual report set: cash flow with these owner earnings, balance sheet, income statement.</summary>
+    private static void AddAnnualSet(
+        CompanyReport report, DateOnly date, decimal ownerEarnings, decimal? retainedEarnings, decimal equity = 1000m) {
+        report.AddAnnualCashFlowStatement(date, YearWithOwnerEarnings(ownerEarnings));
+        report.AddAnnualBalanceSheet(date, retainedEarnings is decimal re
+            ? CreateRawReport(("StockholdersEquity", equity), ("RetainedEarnings", re))
+            : CreateRawReport(("StockholdersEquity", equity)));
+        report.AddAnnualIncomeStatement(date, CreateRawReport(("NetIncomeContinuousOperations", 1m)));
+    }
+
+    [Theory]
+    [InlineData(90, true)]
+    [InlineData(329, true)]
+    [InlineData(330, false)]
+    public void AnnualSets_AnOddMonthSetReplacedByTheUsualYearEndSoonAfter_IsLeftOut(int daysBeforeTheUsualYearEnd, bool leftOut) {
+        var fy2023 = new DateOnly(2023, 3, 31);
+        DateOnly odd = fy2023.AddDays(-daysBeforeTheUsualYearEnd);
+        var report = NewReport();
+        AddAnnualSet(report, odd, ownerEarnings: 1000m, retainedEarnings: -500m);
+        AddAnnualSet(report, fy2023, ownerEarnings: 10m, retainedEarnings: 100m);
+        AddAnnualSet(report, fy2023.AddYears(1), ownerEarnings: 20m, retainedEarnings: 100m);
+        AddAnnualSet(report, fy2023.AddYears(2), ownerEarnings: 30m, retainedEarnings: 100m);
+
+        _ = Process(report);
+
+        // Left out: all three statements of that date, so it is no year and not the oldest balance sheet either
+        _ = report.AverageOwnerEarnings.Should().Be(leftOut ? 20m : 265m);
+        _ = report.OldestRetainedEarnings.Should().Be(leftOut ? 100m : -500m);
+    }
+
+    [Fact]
+    public void AnnualSets_ALeftOutSet_IsNoAnchorForRetainedEarnings() {
+        // CF: its own annual sheets have no retained earnings; the other company's 2022-12-31 sheet has. Not an estimate.
+        var report = NewReport();
+        AddAnnualSet(report, new(2022, 12, 31), ownerEarnings: 1000m, retainedEarnings: -500m);
+        AddAnnualSet(report, new(2023, 3, 31), ownerEarnings: 10m, retainedEarnings: null);
+        AddAnnualSet(report, new(2024, 3, 31), ownerEarnings: 20m, retainedEarnings: null);
+        AddAnnualSet(report, new(2025, 3, 31), ownerEarnings: 30m, retainedEarnings: null);
+
+        _ = Process(report);
+
+        _ = report.CurRetainedEarnings.Should().BeNull();
+        _ = report.CurAdjustedRetainedEarnings.Should().BeNull();
+        _ = report.OldestRetainedEarnings.Should().BeNull();
+    }
+
+    [Fact]
+    public void AnnualSets_AnOddMonthSetAfterTheUsualYearEnd_IsLeftToV12() {
+        // CPKR, PCA: an interim report filed as the latest annual. V12 drops its cash flow; its balance sheet stays.
+        var report = NewReport();
+        AddAnnualSet(report, new(2023, 12, 31), ownerEarnings: 10m, retainedEarnings: 100m);
+        AddAnnualSet(report, new(2024, 12, 31), ownerEarnings: 20m, retainedEarnings: 100m);
+        AddAnnualSet(report, new(2025, 9, 30), ownerEarnings: 1000m, retainedEarnings: 100m, equity: 777m);
+
+        _ = Process(report);
+
+        _ = report.AverageOwnerEarnings.Should().Be(15m);
+        _ = report.CurTotalShareholdersEquity.Should().Be(777m);
+    }
+
+    [Fact]
+    public void AnnualSets_AnOddMonthUsedTwice_IsAnOldYearEnd_LeftToV12() {
+        // EQB: December until 2022, October since 2023 (304 days later). V12 keeps 2022, drops the 10-month 2023.
+        var report = NewReport();
+        AddAnnualSet(report, new(2021, 12, 31), ownerEarnings: 10m, retainedEarnings: 100m);
+        AddAnnualSet(report, new(2022, 12, 31), ownerEarnings: 20m, retainedEarnings: 100m);
+        AddAnnualSet(report, new(2023, 10, 31), ownerEarnings: 1000m, retainedEarnings: 100m);
+        AddAnnualSet(report, new(2024, 10, 31), ownerEarnings: 30m, retainedEarnings: 100m);
+        AddAnnualSet(report, new(2025, 10, 31), ownerEarnings: 40m, retainedEarnings: 100m);
+
+        _ = Process(report).AverageOwnerEarnings.Should().Be(25m);
+    }
+
+    [Fact]
+    public void AnnualSets_AChangeOfYearEndWithOneOldYearStored_DropsTheOldYearNotTheStub() {
+        // A known limit of V12b: by dates alone this looks like CF. One December year, then June since (181 days later):
+        // the December year is left out and the short 2021-06 period counts. None on the 2026-11-28 data.
+        var report = NewReport();
+        AddAnnualSet(report, new(2020, 12, 31), ownerEarnings: 100m, retainedEarnings: 100m);
+        AddAnnualSet(report, new(2021, 6, 30), ownerEarnings: 40m, retainedEarnings: 100m);
+        AddAnnualSet(report, new(2022, 6, 30), ownerEarnings: 80m, retainedEarnings: 100m);
+
+        _ = Process(report).AverageOwnerEarnings.Should().Be(60m);
+    }
+
+    [Fact]
+    public void AnnualSets_NoUsualYearEndMonth_IsLeftToV12() {
+        // CHLT, IFA: two months used equally often.
+        var report = NewReport();
+        AddAnnualSet(report, new(2022, 3, 31), ownerEarnings: 10m, retainedEarnings: 100m);
+        AddAnnualSet(report, new(2022, 12, 31), ownerEarnings: 20m, retainedEarnings: 100m);
+        AddAnnualSet(report, new(2023, 3, 31), ownerEarnings: 1000m, retainedEarnings: 100m);
+        AddAnnualSet(report, new(2023, 12, 31), ownerEarnings: 30m, retainedEarnings: 100m);
+
+        _ = Process(report).AverageOwnerEarnings.Should().Be(505m, "V12 alone: both Decembers are under 330 days after a March");
+    }
+
+    [Fact]
+    public void AnnualSets_NoUsualYearEndMonth_AMonthUsedOnceIsLeftToV12() {
+        // March and September twice each, so there is no usual month: 2021-08-31 counts (335 days after 2020-09-30) and
+        // V12 drops 2022-03-31, 212 days later. With March as the usual month 2021-08-31 would be left out instead.
+        var report = NewReport();
+        AddAnnualSet(report, new(2018, 3, 31), ownerEarnings: 10m, retainedEarnings: 100m);
+        AddAnnualSet(report, new(2019, 9, 30), ownerEarnings: 20m, retainedEarnings: 100m);
+        AddAnnualSet(report, new(2020, 9, 30), ownerEarnings: 30m, retainedEarnings: 100m);
+        AddAnnualSet(report, new(2021, 8, 31), ownerEarnings: 40m, retainedEarnings: 100m);
+        AddAnnualSet(report, new(2022, 3, 31), ownerEarnings: 1000m, retainedEarnings: 100m);
+
+        _ = Process(report).AverageOwnerEarnings.Should().Be(25m);
+    }
+
     // V9: a nearly empty statement (L 2021: capex, debt repayment and free cash flow, nothing else) is not a year of zero
     // net cash flow and no dividends.
 
