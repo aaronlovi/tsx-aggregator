@@ -165,6 +165,7 @@ public class GoogleSheetsService : IGoogleSheetsService {
         }
 
         int rowIndex = 0; // Start from the first row
+        string? rowSymbol = null;
 
         // Iterate through each row in the response
         foreach (var row in response.Values) {
@@ -181,6 +182,7 @@ public class GoogleSheetsService : IGoogleSheetsService {
 
                 // Extract values from columns "A" and "B"
                 string instrumentSymbol = row[0].ToString()!;
+                rowSymbol = instrumentSymbol;
                 string quote = row[1].ToString()!;
 
                 // If the price is a valid number, then do not fetch any override quotes
@@ -194,19 +196,8 @@ public class GoogleSheetsService : IGoogleSheetsService {
                 instrumentSymbol = instrumentSymbol.Replace(".", "-");
 
                 string webAppUrl = $"{WebMacroUrl}?ticker={instrumentSymbol}.TO";
-                HttpResponseMessage res = await _httpClient.GetAsync(webAppUrl, ct);
-                if (!res.IsSuccessStatusCode) {
-                    _logger.LogWarning("FetchQuoteOverrides - Failed to fetch instrument price for {InstrumentSymbol} from Yahoo finance.",
-                        instrumentSymbol);
+                if (await FetchOverridePriceAsync(_httpClient, webAppUrl, instrumentSymbol, OverridePriceTimeout, _logger, ct) is not string price)
                     continue;
-                }
-
-                string price = await res.Content.ReadAsStringAsync(ct);
-                if (!double.TryParse(price, out _)) {
-                    _logger.LogWarning("FetchQuoteOverrides - Failed to parse instrument price for {InstrumentSymbol} from Yahoo finance. Error: {Error}",
-                        instrumentSymbol, price);
-                    continue;
-                }
 
                 // Prepare the ValueRange object with the override price
                 var valueRange = new ValueRange {
@@ -221,9 +212,48 @@ public class GoogleSheetsService : IGoogleSheetsService {
                 updateRequest.ValueInputOption = SpreadsheetsResource.ValuesResource.UpdateRequest.ValueInputOptionEnum.RAW;
                 _ = await updateRequest.ExecuteAsync(ct);
             } catch (Exception ex) {
-                _logger.LogError(ex, "FetchQuoteOverrides - Error processing row {RowIndex}", rowIndex);
+                _logger.LogError(ex, "FetchQuoteOverrides - Error processing row {RowIndex} ({InstrumentSymbol})", rowIndex, rowSymbol);
             }
         }
+    }
+
+    /// <summary>How long one Yahoo price request through the web app may take.</summary>
+    internal static readonly TimeSpan OverridePriceTimeout = TimeSpan.FromSeconds(15);
+
+    /// <summary>
+    /// The price the web app returns for one instrument; null, with a warning naming it, when there is none. A request
+    /// that takes longer than <paramref name="timeout"/> is given up (the web app hung on NRR.UN until HttpClient's
+    /// 100-second default, 2026-11-28); shutting down (<paramref name="ct"/>) still throws.
+    /// </summary>
+    internal static async Task<string?> FetchOverridePriceAsync(
+        HttpClient httpClient, string webAppUrl, string instrumentSymbol, TimeSpan timeout, ILogger logger, CancellationToken ct) {
+        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeoutCts.CancelAfter(timeout);
+        string price;
+        try {
+            using HttpResponseMessage res = await httpClient.GetAsync(webAppUrl, timeoutCts.Token);
+            if (!res.IsSuccessStatusCode) {
+                logger.LogWarning("FetchQuoteOverrides - Failed to fetch instrument price for {InstrumentSymbol} from Yahoo finance.",
+                    instrumentSymbol);
+                return null;
+            }
+            price = await res.Content.ReadAsStringAsync(timeoutCts.Token);
+        } catch (OperationCanceledException) when (!ct.IsCancellationRequested) {
+            logger.LogWarning("FetchQuoteOverrides - Yahoo finance price request for {InstrumentSymbol} timed out after {Seconds} s.",
+                instrumentSymbol, timeout.TotalSeconds);
+            return null;
+        } catch (HttpRequestException ex) {
+            logger.LogWarning("FetchQuoteOverrides - Yahoo finance price request for {InstrumentSymbol} failed: {Error}",
+                instrumentSymbol, ex.Message);
+            return null;
+        }
+
+        if (!double.TryParse(price, out _)) {
+            logger.LogWarning("FetchQuoteOverrides - Failed to parse instrument price for {InstrumentSymbol} from Yahoo finance. Error: {Error}",
+                instrumentSymbol, price);
+            return null;
+        }
+        return price;
     }
 
     private void WriteToRange(
