@@ -1083,10 +1083,13 @@ public class CompanyReportTests {
     private static readonly DateOnly Fy2023 = new(2023, 12, 31);
 
     /// <summary>Adds a full annual report set; the balance sheet has RetainedEarnings only when <paramref name="re"/> is set.</summary>
-    private static void AddYear(CompanyReport report, DateOnly date, decimal? re, decimal? netIncome, decimal dividends = 0m, decimal? shareIssuance = null) {
+    private static void AddYear(CompanyReport report, DateOnly date, decimal? re, decimal? netIncome, decimal dividends = 0m, decimal? shareIssuance = null,
+        decimal? preferredIssuance = null) {
         var cashFlow = CreateRawReport(("CashDividendsPaid", dividends));
         if (shareIssuance is decimal issued)
             cashFlow["NetCommonStockIssuance"] = issued;
+        if (preferredIssuance is decimal preferred)
+            cashFlow["NetPreferredStockIssuance"] = preferred;
         var income = CreateRawReport(("TotalRevenue", 1000m));
         if (netIncome is decimal ni) {
             cashFlow["NetIncomeFromContinuingOperations"] = ni;
@@ -1156,6 +1159,23 @@ public class CompanyReportTests {
 
         // 140 + 20 bought back in FY2022. Subtracting FY2021's 400 issuance too gave -240.
         _ = report.CurAdjustedRetainedEarnings.Should().Be(160m);
+    }
+
+    [Fact]
+    public void AdjustedRetainedEarnings_AStatementThatIsNotAFullYear_IsNotAddedBack() {
+        // IMG: another company's statements (dividends, buybacks) filed between its own years; V12 leaves them out of
+        // the averages, and they must not be in the add-backs either.
+        var report = NewReport();
+        AddYear(report, Fy2021, re: 100m, netIncome: 50m);
+        report.AddAnnualCashFlowStatement(Fy2021.AddDays(120), CreateRawReport(
+            ("NetIncomeFromContinuingOperations", 900m), ("CashDividendsPaid", 500m),
+            ("NetCommonStockIssuance", -900m), ("NetPreferredStockIssuance", 30m)));
+        AddYear(report, Fy2022, re: 140m, netIncome: 50m, dividends: 10m, shareIssuance: -20m, preferredIssuance: 5m);
+
+        _ = Process(report);
+
+        // 140 + 10 + 20 - 5 (FY2022 only); counting the other statement too gave 140 + 510 + 920 - 35 = 1535.
+        _ = report.CurAdjustedRetainedEarnings.Should().Be(165m);
     }
 
     [Fact]

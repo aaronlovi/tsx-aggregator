@@ -345,22 +345,12 @@ public class CompanyReport
 
     private void TransformRawFinancialReports(IList<string> warnings)
     {
-        decimal totalAnnualDividendsPaid = 0;
-        decimal totalAnnualCommonStockIssuance = 0;
-        decimal totalAnnualPreferredStockIssuance = 0;
-
         foreach ((DateOnly reportDate, RawReportDataMap rawCashFlowReport) in _annualRawCashFlowReports)
         {
             if (_annualProcessedCashFlowItems.ContainsKey(reportDate))
                 continue;
 
             var cashFlowReport = new CashFlowItem();
-
-            // Only years after the oldest balance sheet, up to the current one, are added back: dividends and
-            // buybacks on or before the oldest snapshot are already in OldestRetainedEarnings (review P8), and later
-            // ones are not in CurRetainedEarnings. The same window as EstimateMissingRetainedEarnings.
-            bool inAdjustmentWindow = (_oldestReportDate is not DateOnly oldest || reportDate > oldest)
-                && (_mostRecentReportDate is not DateOnly current || reportDate <= current);
 
             // Each fallback (`??`) is evaluated, and warns, only when the figures before it are missing.
             if ((rawCashFlowReport["NetIncomeFromContinuingOperations"]
@@ -389,17 +379,11 @@ public class CompanyReport
                 LogMissingPropertyWarning(reportDate, "NetIssuanceOfDebt", warnings);
 
             if (rawCashFlowReport.HasValue("CashDividendsPaid"))
-            {
                 cashFlowReport.DividendsPaid = rawCashFlowReport["CashDividendsPaid"]!.Value;
-                if (inAdjustmentWindow)
-                    totalAnnualDividendsPaid += cashFlowReport.DividendsPaid;
-            }
 
             if (rawCashFlowReport.HasValue("NetCommonStockIssuance"))
             {
                 cashFlowReport.NetIssuanceOfStock = rawCashFlowReport["NetCommonStockIssuance"]!.Value;
-                if (inAdjustmentWindow)
-                    totalAnnualCommonStockIssuance += cashFlowReport.NetIssuanceOfStock;
             }
             else
             {
@@ -409,8 +393,6 @@ public class CompanyReport
             if (rawCashFlowReport.HasValue("NetPreferredStockIssuance"))
             {
                 cashFlowReport.NetIssuanceOfPreferredStock = rawCashFlowReport["NetPreferredStockIssuance"]!.Value;
-                if (inAdjustmentWindow)
-                    totalAnnualPreferredStockIssuance += cashFlowReport.NetIssuanceOfPreferredStock;
             }
             else
             {
@@ -444,7 +426,19 @@ public class CompanyReport
         LimitPPESalesToTheMedianYear();
         EstimateMissingRetainedEarnings();
 
-        CurAdjustedRetainedEarnings = CurRetainedEarnings + totalAnnualDividendsPaid - totalAnnualCommonStockIssuance - totalAnnualPreferredStockIssuance;
+        // Only the statements that count (V12), so another company's or a duplicated statement adds nothing. Only years
+        // after the oldest balance sheet, up to the current one, are added back: dividends and buybacks on or before the
+        // oldest snapshot are already in OldestRetainedEarnings (review P8), and later ones are not in
+        // CurRetainedEarnings. The same window as EstimateMissingRetainedEarnings.
+        decimal addBacks = 0;
+        foreach ((DateOnly reportDate, CashFlowItem item) in _annualProcessedCashFlowItems)
+        {
+            bool inAdjustmentWindow = (_oldestReportDate is not DateOnly oldest || reportDate > oldest)
+                && (_mostRecentReportDate is not DateOnly current || reportDate <= current);
+            if (inAdjustmentWindow)
+                addBacks += item.DividendsPaid - item.NetIssuanceOfStock - item.NetIssuanceOfPreferredStock;
+        }
+        CurAdjustedRetainedEarnings = CurRetainedEarnings + addBacks;
     }
 
     /// <summary>
