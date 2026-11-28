@@ -169,4 +169,26 @@ public class RegistryPriorityTests {
         _ = key!.CompanySymbol.Should().Be("AAA");
         _ = key.InstrumentSymbol.Should().Be("AAA"); // First instrument (sorted)
     }
+
+    [Fact]
+    public void TryDequeueNextPriorityInstrumentKey_AnInstrumentSymbol_ScrapesThatShareClass() {
+        // TCL.B's company symbol is TCL.A, MPC.C's is MPC: the second share class can be queued by its own symbol
+        var registry = new Registry();
+        registry.InitializeDirectory(new List<InstrumentDto> {
+            new(1, "TSX", "TCL.A", "Transcontinental", "TCL.A", "Class A", DateTimeOffset.UtcNow, null),
+            new(2, "TSX", "TCL.A", "Transcontinental", "TCL.B", "Class B", DateTimeOffset.UtcNow, null),
+            new(3, "TSX", "MPC", "Madison Pacific", "MPC", "Class B", DateTimeOffset.UtcNow, null),
+            new(4, "TSX", "MPC", "Madison Pacific", "MPC.C", "Class C", DateTimeOffset.UtcNow, null),
+        });
+
+        int validCount = registry.SetPriorityCompanies(new[] { "TCL.B", "MPC.C", "MPC" });
+
+        _ = validCount.Should().Be(3);
+        _ = registry.TryDequeueNextPriorityInstrumentKey(out var first).Should().BeTrue();
+        _ = first.Should().Be(new InstrumentKey("TCL.A", "TCL.B", "TSX"));
+        _ = registry.TryDequeueNextPriorityInstrumentKey(out var second).Should().BeTrue();
+        _ = second.Should().Be(new InstrumentKey("MPC", "MPC.C", "TSX"));
+        _ = registry.TryDequeueNextPriorityInstrumentKey(out var third).Should().BeTrue();
+        _ = third.Should().Be(new InstrumentKey("MPC", "MPC", "TSX"), "a company symbol still gives its first share class");
+    }
 }

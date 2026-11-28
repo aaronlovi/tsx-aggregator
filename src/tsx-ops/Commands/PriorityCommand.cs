@@ -37,8 +37,9 @@ internal sealed class PriorityCommand : ICommand {
         Talks to tsx-aggregator over gRPC, so tsx-aggregator must be running.
 
           show                List the queue, in the order they will be scraped
-          set <symbols>       Replace the queue with these company symbols (e.g. RY,TD or RY TD); upper-cased,
-                              duplicates dropped. The scraper starts on them right away
+          set <symbols>       Replace the queue with these symbols (e.g. RY,TD or RY TD); upper-cased, duplicates
+                              dropped. An instrument symbol scrapes that share class (TCL.B), a company symbol its
+                              first one. The scraper starts on them right away
           clear               Empty the queue; scraping goes back to its normal round
           --execute           Apply the change. Without it, set and clear only report what they would do
           --grpc <url>        tsx-aggregator gRPC address (default: Ops:AggregatorGrpcUrl, http://localhost:7001)
@@ -63,7 +64,7 @@ internal sealed class PriorityCommand : ICommand {
                     await ReplaceAsync(client, context, logger, ParseSymbols(parsed.Positionals.Skip(1)), parsed.Has(ExecuteFlag), ct),
                 "clear" when parsed.Positionals.Count == 1 => await ReplaceAsync(client, context, logger, [], parsed.Has(ExecuteFlag), ct),
                 "show" or "clear" => throw new UsageException($"{subcommand} takes no arguments"),
-                "set" => throw new UsageException("set needs at least one company symbol"),
+                "set" => throw new UsageException("set needs at least one symbol"),
                 _ => throw new UsageException($"Unknown subcommand '{subcommand}'"),
             };
         } catch (RpcException ex) when (ex.StatusCode is StatusCode.Unavailable or StatusCode.DeadlineExceeded) {

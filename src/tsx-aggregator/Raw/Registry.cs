@@ -157,7 +157,7 @@ internal class Registry {
             _priorityCompanySymbols.Clear();
             foreach (var symbol in deduped) {
                 _priorityCompanySymbols.Enqueue(symbol);
-                if (FindFirstInstrumentByCompanySymbol(symbol) is not null)
+                if (FindPriorityInstrument(symbol) is not null)
                     validCount++;
             }
         }
@@ -173,13 +173,13 @@ internal class Registry {
         lock (_priorityLock) {
             while (_priorityCompanySymbols.Count > 0) {
                 string symbol = _priorityCompanySymbols.Dequeue();
-                var instrument = FindFirstInstrumentByCompanySymbol(symbol);
+                var instrument = FindPriorityInstrument(symbol);
                 if (instrument is not null) {
                     key = new InstrumentKey(instrument.CompanySymbol, instrument.InstrumentSymbol, instrument.Exchange);
                     return true;
                 }
 
-                _logger?.LogWarning("Priority company symbol '{Symbol}' not found in instrument list, skipping", symbol);
+                _logger?.LogWarning("Priority symbol '{Symbol}' not found in instrument list, skipping", symbol);
             }
         }
 
@@ -203,6 +203,19 @@ internal class Registry {
         lock (_priorityLock) {
             _priorityCompanySymbols.Clear();
         }
+    }
+
+    /// <summary>
+    /// The instrument with this instrument symbol (a second share class: TCL.B, MPC.C), else the company's first one.
+    /// </summary>
+    private InstrumentDto? FindPriorityInstrument(string symbol) {
+        lock (_instruments) {
+            foreach (var instrument in _instruments) {
+                if (string.Equals(instrument.InstrumentSymbol, symbol, StringComparison.Ordinal))
+                    return instrument;
+            }
+        }
+        return FindFirstInstrumentByCompanySymbol(symbol);
     }
 
     private InstrumentDto? FindFirstInstrumentByCompanySymbol(string companySymbol) {
