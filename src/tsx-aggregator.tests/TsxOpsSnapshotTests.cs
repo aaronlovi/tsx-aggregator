@@ -285,6 +285,21 @@ public class TsxOpsSnapshotTests {
     }
 
     [Fact]
+    public void RowBuilder_ConvertsTheFiguresIntoTheListingCurrency() {
+        // X1: a USD reporter listed in CAD, as the web API scores it.
+        ProcessedReportFields usd = AllPassFields with { ReportingCurrency = "USD" };
+
+        Dictionary<string, string> row = SnapshotRowBuilder.Build(Instrument, usd, new ScoringOptions { CadPerUsd = 1.25m });
+        Dictionary<string, string> off = SnapshotRowBuilder.Build(Instrument, usd, new ScoringOptions { ConvertToListingCurrency = false });
+
+        _ = row["cur_book_value"].Should().Be("1250000000");
+        _ = row["price_to_book"].Should().Be("0.8");
+        _ = row["reporting_currency"].Should().Be("USD");
+        _ = off["cur_book_value"].Should().Be("1000000000");
+        _ = off["price_to_book"].Should().Be("1");
+    }
+
+    [Fact]
     public void RowBuilder_HasTheSectorAndIndustry() {
         Dictionary<string, string> row = SnapshotRowBuilder.Build(Instrument with { Sector = "Finance", Industry = "Insurance" }, AllPassFields, new ScoringOptions());
 

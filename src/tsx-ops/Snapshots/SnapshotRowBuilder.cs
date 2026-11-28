@@ -87,7 +87,9 @@ internal static class SnapshotRowBuilder {
     }
 
     // A missing figure is an empty cell; a check with missing inputs is N (W1).
-    public static Dictionary<string, string> Build(SnapshotInstrument instrument, ProcessedReportFields fields, ScoringOptions scoring) {
+    public static Dictionary<string, string> Build(SnapshotInstrument instrument, ProcessedReportFields reported, ScoringOptions scoring) {
+        // In the currency the price is in, as tsx-aggregator sends them to the web API (X1)
+        ProcessedReportFields fields = reported.InListingCurrency(instrument.InstrumentSymbol, scoring);
         var report = new CompanyFullDetailReport(
             exchange: instrument.Exchange,
             companySymbol: instrument.CompanySymbol,

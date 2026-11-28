@@ -220,6 +220,32 @@ public sealed class StocksDataRequestsProcessorRequestTests : IAsyncLifetime {
     }
 
     [Fact]
+    public async Task StocksRequest_UsdReporter_FiguresComeInTheListingCurrency() {
+        // X1: NMR.UN trades in CAD; its report is in USD, converted at the default 1.40.
+        JsonObject json = FullReportJson();
+        json["ReportingCurrency"] = "USD";
+
+        GetStocksDataReplyItem item = await RequestSingleItem(json);
+
+        item.CurrentTotalShareholdersEquity.Should().Be(3_234_700_000); // 2,310,500,000 (rounded when read) x 1.40
+        item.CurrentBookValue.Should().Be(2_523_080_000);
+        item.CurrentLongTermDebt.Should().Be(1_183_000_000);
+        item.AverageOwnerEarnings.Should().Be(277_200_000);
+        item.CurrentNumShares.Should().Be(182_400_000);
+        item.ReportingCurrency.Should().Be("USD");
+        ((decimal)item.CurrencyRate).Should().Be(1.40m);
+    }
+
+    [Fact]
+    public async Task StocksRequest_CadReporter_HasRateOne() {
+        GetStocksDataReplyItem item = await RequestSingleItem(FullReportJson());
+
+        item.CurrentLongTermDebt.Should().Be(845_000_000);
+        item.ReportingCurrency.Should().BeEmpty();
+        ((decimal)item.CurrencyRate).Should().Be(1m);
+    }
+
+    [Fact]
     public async Task StocksRequest_MissingOptionalFigures_LeavesThemUnset() {
         // Figures the source data did not have are JSON null in the report (W1).
         GetStocksDataReplyItem item = await RequestSingleItem(ReportJsonWithOptionalFields(null));

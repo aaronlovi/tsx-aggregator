@@ -485,6 +485,21 @@ public class CompanyFullDetailReportTests {
         _ = CompanyFullDetailReport.FromReplyItem(item).MaxPriceTargetReturnPct.Should().Be(7.5M);
     }
 
+    [Fact]
+    public void FromReplyItem_ReportingCurrencyAndRate_AreRead_AndUnsetMeansNotConverted() {
+        // X1: shown on the company page; the figures in the item are already converted.
+        var item = new GetStocksDataReplyItem { Exchange = "TSX", PerSharePrice = 10M };
+        CompanyFullDetailReport older = CompanyFullDetailReport.FromReplyItem(item);
+        _ = older.ReportingCurrency.Should().BeNull("an older server doesn't send it");
+        _ = older.CurrencyRate.Should().Be(1M);
+
+        item.ReportingCurrency = "USD";
+        item.CurrencyRate = 1.40M;
+        CompanyFullDetailReport converted = CompanyFullDetailReport.FromReplyItem(item);
+        _ = converted.ReportingCurrency.Should().Be("USD");
+        _ = converted.CurrencyRate.Should().Be(1.40M);
+    }
+
     #endregion
 
     #region V2 - the lower of the average and the latest year's owner earnings

@@ -162,8 +162,12 @@ public class StocksDataRequestsProcessor : BackgroundService, IStocksDataRequest
         }
     }
 
-    private static GetStocksDataReplyItem BuildReplyItem(string exchange, ProcessedFullInstrumentReportDto dto, ProcessedReportFields fields, ScoringOptions scoring) {
+    private static GetStocksDataReplyItem BuildReplyItem(string exchange, ProcessedFullInstrumentReportDto dto, ProcessedReportFields reported, ScoringOptions scoring) {
+        // In the currency the price is in (X1)
+        ProcessedReportFields fields = reported.InListingCurrency(dto.InstrumentSymbol, scoring);
         var item = new GetStocksDataReplyItem() {
+            ReportingCurrency = fields.ReportingCurrency ?? string.Empty,
+            CurrencyRate = reported.CurrencyRate(dto.InstrumentSymbol, scoring),
             Exchange = exchange,
             CompanySymbol = dto.CompanySymbol,
             InstrumentSymbol = dto.InstrumentSymbol,

@@ -36,7 +36,9 @@ public class CompanyFullDetailReport {
         DateTimeOffset? mostRecentQuarterlyReportDate = null,
         DateTimeOffset? lastUpdatedDate = null,
         bool curRetainedEarningsEstimated = false,
-        bool oldestRetainedEarningsEstimated = false) {
+        bool oldestRetainedEarningsEstimated = false,
+        string? reportingCurrency = null,
+        decimal currencyRate = 1M) {
 
         Exchange = exchange;
         CompanySymbol = companySymbol;
@@ -73,6 +75,8 @@ public class CompanyFullDetailReport {
         LastUpdatedDate = lastUpdatedDate;
         CurRetainedEarningsEstimated = curRetainedEarningsEstimated;
         OldestRetainedEarningsEstimated = oldestRetainedEarningsEstimated;
+        ReportingCurrency = reportingCurrency;
+        CurrencyRate = currencyRate;
     }
 
     /// <summary>
@@ -120,7 +124,9 @@ public class CompanyFullDetailReport {
         mostRecentQuarterlyReportDate: item.MostRecentQuarterlyReportDate?.ToDateTimeOffset(),
         lastUpdatedDate: item.LastUpdatedDate?.ToDateTimeOffset(),
         curRetainedEarningsEstimated: item.CurrentRetainedEarningsEstimated,
-        oldestRetainedEarningsEstimated: item.OldestRetainedEarningsEstimated);
+        oldestRetainedEarningsEstimated: item.OldestRetainedEarningsEstimated,
+        reportingCurrency: item.ReportingCurrency.Length > 0 ? item.ReportingCurrency : null,
+        currencyRate: item.CurrencyRate is { } rate && rate > 0M ? rate : 1M); // unset from an older server: not converted
 
     public string Exchange { get; init; }
     public string CompanySymbol { get; init; }
@@ -172,6 +178,13 @@ public class CompanyFullDetailReport {
     public bool CurRetainedEarningsEstimated { get; init; }
     /// <summary>As <see cref="CurRetainedEarningsEstimated"/>, for OldestRetainedEarnings.</summary>
     public bool OldestRetainedEarningsEstimated { get; init; }
+    /// <summary>The currency the company reports in (X1); null when not known.</summary>
+    public string? ReportingCurrency { get; init; }
+    /// <summary>
+    /// The rate the figures were converted at from <see cref="ReportingCurrency"/> into the currency of the price (X1);
+    /// 1 when they were not converted.
+    /// </summary>
+    public decimal CurrencyRate { get; init; }
 
     // Calculated Properties. Null when an input is null, or a denominator is 0.
 

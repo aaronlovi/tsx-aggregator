@@ -40,6 +40,30 @@ public class ScoringOptions {
     /// </summary>
     public decimal MaxPriceTargetReturnPct { get; set; } = DefaultMaxPriceTargetReturnPct;
 
+    /// <summary>
+    /// X1: convert a company's figures from the currency it reports in into the one its shares trade in (CAD, or USD for a
+    /// ".U" listing), at the rates below, before scoring. Off: figures and price are compared as they are.
+    /// </summary>
+    public bool ConvertToListingCurrency { get; set; } = true;
+
+    /// <summary>Canadian dollars per US dollar (X1). 1.40 on 2026-11-28: FFH against FFH.U.</summary>
+    public decimal CadPerUsd { get; set; } = 1.40M;
+
+    /// <summary>Canadian dollars per Australian dollar (X1; WGX, ALK). About 0.95 in late November 2026.</summary>
+    public decimal CadPerAud { get; set; } = 0.95M;
+
+    /// <summary>Canadian dollars per euro (X1; BRAG). About 1.56 in late November 2026.</summary>
+    public decimal CadPerEur { get; set; } = 1.56M;
+
+    /// <summary>Canadian dollars per unit of <paramref name="currency"/>; null for a currency without a rate.</summary>
+    public decimal? CadPer(string? currency) => currency switch {
+        "CAD" => 1M,
+        "USD" => CadPerUsd,
+        "AUD" => CadPerAud,
+        "EUR" => CadPerEur,
+        _ => null,
+    };
+
     /// <returns>An error message, or null when the settings are valid.</returns>
     public string? Validate() {
         if (RoeConsistencyMinYears < 1 || RoeConsistencyWindowYears < 1 || RoeConsistencyMinYears > RoeConsistencyWindowYears)
@@ -48,6 +72,8 @@ public class ScoringOptions {
             return $"Scoring: RoeConsistencyMinUsableYears ({RoeConsistencyMinUsableYears}) must be between 1 and RoeConsistencyWindowYears ({RoeConsistencyWindowYears})";
         if (MaxPriceTargetReturnPct <= 0 || MaxPriceTargetReturnPct > 100)
             return $"Scoring: MaxPriceTargetReturnPct ({MaxPriceTargetReturnPct}) must be more than 0 and at most 100";
+        if (CadPerUsd <= 0 || CadPerAud <= 0 || CadPerEur <= 0)
+            return $"Scoring:CadPerUsd ({CadPerUsd}), Scoring:CadPerAud ({CadPerAud}) and Scoring:CadPerEur ({CadPerEur}) must be more than 0";
         return null;
     }
 }

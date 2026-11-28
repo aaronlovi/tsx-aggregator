@@ -43,6 +43,10 @@ export interface CompanyDetails {
     /** Retained earnings missing from the provider's balance sheet, estimated with net income - dividends. */
     curRetainedEarningsEstimated: boolean;
     oldestRetainedEarningsEstimated: boolean;
+    /** The currency the company reports in; null when not known. */
+    reportingCurrency: string | null;
+    /** The rate the figures were converted at into the currency of the price; 1 when not converted. */
+    currencyRate: number;
 
     // Computed by the backend
     curMarketCap: number | null;

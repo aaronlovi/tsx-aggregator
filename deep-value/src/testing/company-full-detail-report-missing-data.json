@@ -28,6 +28,8 @@
   "lastUpdatedDate": "2026-08-26T02:02:35+00:00",
   "curRetainedEarningsEstimated": true,
   "oldestRetainedEarningsEstimated": false,
+  "reportingCurrency": null,
+  "currencyRate": 1,
   "curMarketCap": 1250000000,
   "curTotalDebt": 300000000,
   "debtToEquityRatio": null,

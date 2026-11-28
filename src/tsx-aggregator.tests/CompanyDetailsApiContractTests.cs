@@ -63,7 +63,8 @@ public class CompanyDetailsApiContractTests {
         scoring: new ScoringOptions(),
         mostRecentAnnualReportDate: new DateTimeOffset(2025, 12, 31, 0, 0, 0, TimeSpan.Zero),
         mostRecentQuarterlyReportDate: new DateTimeOffset(2026, 6, 30, 0, 0, 0, TimeSpan.Zero),
-        lastUpdatedDate: new DateTimeOffset(2026, 8, 26, 2, 2, 35, TimeSpan.Zero));
+        lastUpdatedDate: new DateTimeOffset(2026, 8, 26, 2, 2, 35, TimeSpan.Zero),
+        reportingCurrency: "CAD");
 
     [Fact]
     public void SampleReport_ScoresThirteen() {

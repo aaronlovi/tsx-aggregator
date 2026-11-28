@@ -38,6 +38,55 @@ public sealed record ProcessedReportFields(
     long? LatestNetCashFlow = null) {
 
     /// <summary>
+    /// X1: the figures in the currency <paramref name="instrumentSymbol"/> trades in, at <paramref name="scoring"/>'s rates.
+    /// The share count, the ROE by year (ratios) and <see cref="ReportingCurrency"/> stay as they are. Unchanged when the
+    /// conversion is off, the reporting currency is not known or has no rate, or it is the listing currency.
+    /// </summary>
+    public ProcessedReportFields InListingCurrency(string instrumentSymbol, ScoringOptions scoring) {
+        decimal rate = CurrencyRate(instrumentSymbol, scoring);
+        if (rate == 1M)
+            return this;
+
+        long Convert(long amount) => (long)Math.Round(amount * rate);
+        long? ConvertOptional(long? amount) => amount is long a ? Convert(a) : null;
+        return this with {
+            CurTotalShareholdersEquity = ConvertOptional(CurTotalShareholdersEquity),
+            CurGoodwill = Convert(CurGoodwill),
+            CurIntangibles = Convert(CurIntangibles),
+            CurLongTermDebt = Convert(CurLongTermDebt),
+            CurShortTermDebt = Convert(CurShortTermDebt),
+            CurDividendsPaid = ConvertOptional(CurDividendsPaid),
+            AverageDividendsPaid = ConvertOptional(AverageDividendsPaid),
+            CurAdjustedRetainedEarnings = ConvertOptional(CurAdjustedRetainedEarnings),
+            OldestRetainedEarnings = ConvertOptional(OldestRetainedEarnings),
+            CurBookValue = ConvertOptional(CurBookValue),
+            AverageNetCashFlow = ConvertOptional(AverageNetCashFlow),
+            AverageOwnerEarnings = ConvertOptional(AverageOwnerEarnings),
+            LatestOwnerEarnings = ConvertOptional(LatestOwnerEarnings),
+            LatestNetCashFlow = ConvertOptional(LatestNetCashFlow),
+            RoeCashFlowNumerator = ConvertOptional(RoeCashFlowNumerator),
+            RoeCashFlowEquity = ConvertOptional(RoeCashFlowEquity),
+            RoeOwnerEarningsNumerator = ConvertOptional(RoeOwnerEarningsNumerator),
+            RoeOwnerEarningsEquity = ConvertOptional(RoeOwnerEarningsEquity),
+        };
+    }
+
+    /// <summary>
+    /// X1: units of the listing currency per unit of the reporting currency, as <see cref="InListingCurrency"/> converts;
+    /// 1 when the figures are not converted.
+    /// </summary>
+    public decimal CurrencyRate(string instrumentSymbol, ScoringOptions scoring) =>
+        scoring.ConvertToListingCurrency
+            && scoring.CadPer(ReportingCurrency) is decimal cadPerReported
+            && scoring.CadPer(ListingCurrency(instrumentSymbol)) is decimal cadPerListed
+                ? cadPerReported / cadPerListed
+                : 1M;
+
+    /// <summary>A ".U" instrument trades in US dollars on the TSX (FFH.U, CEF.U); the rest, ".UN" units too, in CAD.</summary>
+    public static string ListingCurrency(string instrumentSymbol) =>
+        instrumentSymbol.EndsWith(".U", StringComparison.Ordinal) ? "USD" : "CAD";
+
+    /// <summary>
     /// Reads the fields from a serialized processed report.
     /// </summary>
     /// <returns>False if any field is missing or not a number.</returns>

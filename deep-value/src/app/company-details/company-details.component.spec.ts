@@ -96,6 +96,25 @@ describe('CompanyDetailsComponent', () => {
     expect(latest).toEqual(['latest $20,000,000', 'latest $0', 'latest -$5,000,000']);
   });
 
+  it('says when the figures were converted from the reporting currency', () => {
+    const details = { ...detailsFixture, reportingCurrency: 'USD', currencyRate: 1.4 } as CompanyDetails;
+    companyServiceSpy.getCompanyDetails.mockReturnValue(of(details));
+
+    fixture.detectChanges();
+
+    const note = (fixture.nativeElement as HTMLElement).querySelector('.currency-note');
+    expect(note?.textContent?.replace(/\s+/g, ' ').trim())
+      .toBe('Reported in USD; the figures are converted at 1.4000 into the currency of the price.');
+  });
+
+  it('has no currency note when the figures were not converted', () => {
+    companyServiceSpy.getCompanyDetails.mockReturnValue(of(detailsFixture as CompanyDetails));
+
+    fixture.detectChanges();
+
+    expect((fixture.nativeElement as HTMLElement).querySelector('.currency-note')).toBeNull();
+  });
+
   it('shows report dates as they are, not a day early in a western time zone', () => {
     // Report dates are midnight UTC.
     companyServiceSpy.getCompanyDetails.mockReturnValue(of(detailsFixture as CompanyDetails));
