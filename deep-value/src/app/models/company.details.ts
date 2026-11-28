@@ -47,6 +47,8 @@ export interface CompanyDetails {
     reportingCurrency: string | null;
     /** The rate the figures were converted at into the currency of the price; 1 when not converted. */
     currencyRate: number;
+    /** V5: a bank's, lender's, insurer's or investment company's checks, which the score is made of; null for others. */
+    financialScorecard: FinancialScorecard | null;
 
     // Computed by the backend
     curMarketCap: number | null;
@@ -97,4 +99,38 @@ export interface CompanyDetails {
     doesPassCheck_Overall: boolean;
     overallScore: number;
     notAvailableCount: number;
+}
+
+export type FinancialGroup = 'Bank' | 'Lender' | 'Insurer' | 'Investment';
+
+/** One check of the financial scorecard. `value` is in `unit`: percent (already x100), money, times or years. */
+export interface FinancialCheck {
+    number: number;
+    name: string;
+    result: CheckResult;
+    value: number | null;
+    unit: 'percent' | 'money' | 'times' | 'years';
+    outOf: number | null;
+}
+
+/** V5 (FinancialScorecard.cs): the checks and the figures behind them, computed by the backend. */
+export interface FinancialScorecard {
+    group: FinancialGroup;
+    checks: FinancialCheck[];
+    equityToAssetsPct: number | null;
+    tangibleCommonEquity: number | null;
+    netIncome: number | null;
+    economicEarnings: number | null;
+    averageEquity: number | null;
+    lowerEarnings: number | null;
+    roeNetIncome: number | null;
+    roeEconomic: number | null;
+    bookMultiple: number | null;
+    priceToFairBook: number | null;
+    payout: number | null;
+    quality: number | null;
+    bookPlusDividendsGrowth: number | null;
+    roeYearsConsidered: number | null;
+    roeYearsAbove: number | null;
+    maxPrice: number | null;
 }

@@ -66,6 +66,9 @@ internal static class SnapshotRowBuilder {
         "reporting_currency",
         "sector",
         "industry",
+        // V5: the financial scorecard's group and figures; empty for other companies
+        "fin_group", "fin_net_income", "fin_economic_earnings", "fin_lower_earnings", "fin_roe_ni", "fin_roe_econ", "fin_quality",
+        "fin_book_multiple", "fin_payout", "fin_book_growth", "fin_equity_to_assets_pct", "fin_tangible_common_equity",
         .. CheckColumns,
         Snapshot.ScoreColumn,
         "na_count",
@@ -112,7 +115,9 @@ internal static class SnapshotRowBuilder {
             oldestRetainedEarnings: fields.OldestRetainedEarnings,
             numAnnualProcessedCashFlowReports: instrument.NumAnnualCashFlowReports,
             roe: RoeInputs.From(fields),
-            scoring: scoring);
+            scoring: scoring,
+            financialGroup: FinancialGroups.Of(instrument.InstrumentSymbol, instrument.Sector, instrument.Industry),
+            financialInputs: fields.Financial);
 
         // Same order as CompanyFullDetailReport.OverallScore.
         CheckResult[] checks = report.AllChecks;
@@ -158,6 +163,20 @@ internal static class SnapshotRowBuilder {
             [Snapshot.ScoreColumn] = Format(report.OverallScore),
             ["na_count"] = Format(report.NotAvailableCount),
         };
+
+        FinancialScorecard? financial = report.FinancialScorecard;
+        row["fin_group"] = financial?.Group.ToString() ?? string.Empty;
+        row["fin_net_income"] = Format(financial?.NetIncome);
+        row["fin_economic_earnings"] = Format(financial?.EconomicEarnings);
+        row["fin_lower_earnings"] = Format(financial?.LowerEarnings);
+        row["fin_roe_ni"] = Format(financial?.RoeNetIncome);
+        row["fin_roe_econ"] = Format(financial?.RoeEconomic);
+        row["fin_quality"] = Format(financial?.Quality);
+        row["fin_book_multiple"] = Format(financial?.BookMultiple);
+        row["fin_payout"] = Format(financial?.Payout);
+        row["fin_book_growth"] = Format(financial?.BookPlusDividendsGrowth);
+        row["fin_equity_to_assets_pct"] = Format(financial?.EquityToAssetsPct);
+        row["fin_tangible_common_equity"] = Format(financial?.TangibleCommonEquity);
 
         for (int i = 0; i < checks.Length; i++)
             row[CheckColumns[i]] = checks[i] switch {

@@ -94,6 +94,9 @@
         <tr class="mat-row data-table__row data-table__row--alternating">
           <th class="mat-header-cell data-table__header data-table__header--caption-cell" colspan="2" rowspan="5">
             Scores
+            @if (companyDetails.financialScorecard) {
+              <div class="ordinary-not-scored">Not the score of this company: see the financial scorecard below.</div>
+            }
           </th>
           <th class="mat-header-cell data-table__header">
             <span matTooltip="Is Debt-to-Equity &lt; 0.5?">
@@ -259,6 +262,9 @@
           </th>
           <td class="mat-cell data-table__data data-table__data--score">
             <strong>{{ companyDetails.overallScore }} / 16</strong>
+            @if (companyDetails.financialScorecard) {
+              <span class="score-source">financial scorecard</span>
+            }
             @if (companyDetails.notAvailableCount > 0) {
               <span class="na-count" matTooltip="Checks with missing source data earn no point.">({{ companyDetails.notAvailableCount }} n/a)</span>
             }
@@ -449,5 +455,35 @@
         </tr>
       </table>
     </div>
+    @if (companyDetails.financialScorecard; as scorecard) {
+      <div class="financial-scorecard">
+        <h3>Financial Scorecard ({{ scorecard.group.toLowerCase() }})</h3>
+        <p class="financial-scorecard__note">
+          Banks, lenders, insurers and investment companies are scored on these 16 checks instead: their operating cash flow is
+          mostly deposits, premiums or investments moving through. Earnings are net income to common and economic earnings (change in
+          equity + dividends − issuance), both without gains on businesses and property sold, averaged over the last 5 years.
+        </p>
+        <table class="mat-table data-table">
+          <thead>
+            <tr class="mat-row data-table__row">
+              <th class="mat-header-cell data-table__header">#</th>
+              <th class="mat-header-cell data-table__header">Check</th>
+              <th class="mat-header-cell data-table__header">Figure</th>
+              <th class="mat-header-cell data-table__header">Pass?</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (check of scorecard.checks; track check.number) {
+              <tr class="mat-row data-table__row">
+                <td class="mat-cell data-table__data">{{ check.number }}</td>
+                <td class="mat-cell data-table__data">{{ check.name }}</td>
+                <td class="mat-cell data-table__data data-table__data--numeric">{{ financialValue(check) }}</td>
+                <td class="mat-cell data-table__data data-table__data--score" [ngClass]="checkClass(check.result)">{{ checkLabel(check.result) }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
   </div>
 }

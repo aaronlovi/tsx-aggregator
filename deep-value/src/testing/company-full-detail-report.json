@@ -30,6 +30,7 @@
   "oldestRetainedEarningsEstimated": false,
   "reportingCurrency": "CAD",
   "currencyRate": 1,
+  "financialScorecard": null,
   "curMarketCap": 1250000000,
   "curTotalDebt": 300000000,
   "debtToEquityRatio": 0.3333333333333333333333333333,

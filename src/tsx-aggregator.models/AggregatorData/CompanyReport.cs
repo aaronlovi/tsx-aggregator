@@ -136,6 +136,8 @@ public class CompanyReport
     /// behind check 16 (C16, decision 28).
     /// </summary>
     public IReadOnlyList<AnnualReturnOnEquity> RoeOwnerEarningsByYear { get; private set; } = [];
+    /// <summary>The inputs of the financial scorecard (V5); null without annual balance sheets.</summary>
+    public FinancialInputs? Financial { get; private set; }
     [JsonIgnore] public string ToShortString => $"{Symbol}/{Name}";
 
     #endregion
@@ -167,6 +169,7 @@ public class CompanyReport
         TransformMostRecentAnnualDividends();
         CalcReturnOnEquityInputs();
         CalcLatestYear();
+        CalcFinancialInputs();
     }
 
     #endregion
@@ -542,6 +545,126 @@ public class CompanyReport
 
             yield return (date, item, averageEquity);
         }
+    }
+
+    // V5 data guards, each found in a trace on the dev copy (2026-11-23, "TSX Scoring Model Improvements" 2.5).
+    private const decimal NetIncomeMatchesEps = 0.15M;      // net income to common within 15% of diluted EPS x shares
+    private const decimal NetIncomeMatchesEpsLoosely = 0.25M; // without a cash-flow figure to break the tie
+    private const decimal NetIncomeMatchesCashFlow = 0.50M;
+    private const decimal MinPlausibleShares = 0.5M;         // a share count outside 0.5-2x the current one is wrong (BNS 2024-25)
+    private const decimal MaxPlausibleShares = 2M;
+    private const decimal GainsAtMostOfNetIncome = 0.75M;    // above: not a gain on a sale (GWO, IAG, SFC)
+
+    /// <summary>
+    /// V5: the financial scorecard's inputs, one year per annual balance sheet with an income statement and a cash-flow
+    /// statement that counts (V12). A year's opening is the latest sheet at least a year earlier, used up to 400 days.
+    /// </summary>
+    private void CalcFinancialInputs()
+    {
+        if (_annualRawBalanceSheets.Count == 0)
+            return;
+
+        var years = new List<FinancialYear>();
+        foreach ((DateOnly date, RawReportDataMap sheet) in _annualRawBalanceSheets)
+        {
+            if (!_annualProcessedCashFlowItems.ContainsKey(date)
+                || !_annualRawIncomeStatements.TryGetValue(date, out RawReportDataMap? income)
+                || !_annualRawCashFlowReports.TryGetValue(date, out RawReportDataMap? cash))
+            {
+                continue;
+            }
+
+            KeyValuePair<DateOnly, RawReportDataMap> openingSheet = _annualRawBalanceSheets
+                .LastOrDefault(kv => date.DayNumber - kv.Key.DayNumber >= MinDaysBetweenAnnualBalanceSheets);
+            RawReportDataMap? opening = openingSheet.Value is not null
+                && date.DayNumber - openingSheet.Key.DayNumber <= MaxDaysBetweenAnnualBalanceSheets ? openingSheet.Value : null;
+            RawReportDataMap? openingIncome = opening is not null
+                && _annualRawIncomeStatements.TryGetValue(openingSheet.Key, out RawReportDataMap? oi) ? oi : null;
+
+            decimal? netIncome = ReconcileNetIncome(income, cash);
+            decimal dividends = Math.Abs(cash.FirstPresent("CommonStockDividendPaid", "CashDividendsPaid") ?? 0);
+            decimal? economic = null;
+            decimal? averageEquity = null;
+            if (opening?["StockholdersEquity"] is decimal openingEquity && sheet["StockholdersEquity"] is decimal closingEquity)
+                (economic, averageEquity) = EconomicEarnings(openingEquity, closingEquity, opening, sheet, income, openingIncome, cash, dividends);
+
+            // Gains on businesses and property sold (negative in the cash-flow statement) are not earnings
+            decimal gains = -Math.Min(0, cash["GainLossOnSaleOfBusiness"] ?? 0) - Math.Min(0, cash["GainLossOnSaleOfPPE"] ?? 0);
+            if (gains > GainsAtMostOfNetIncome * Math.Abs(netIncome ?? 0))
+                gains = 0;
+
+            years.Add(new FinancialYear(date, netIncome - gains, economic - gains, averageEquity, dividends));
+        }
+
+        RawReportDataMap latest = _annualRawBalanceSheets.Values.Last();
+        decimal? equityToAssets = latest["StockholdersEquity"] is decimal equity && latest["TotalAssets"] is decimal assets
+            && assets - (latest["SeparateAccountAssets"] ?? 0) is > 0 and decimal netAssets
+                ? 100M * equity / netAssets
+                : null;
+        decimal? tangible = null;
+        if (CurTotalShareholdersEquity is decimal current)
+        {
+            // Intangibles over half of equity are the provider's mistake (GWO, FFH), not intangibles
+            decimal intangibles = CurIntangibles > 0.5M * current ? 0 : CurIntangibles;
+            tangible = current - (latest["PreferredStock"] ?? 0) - CurGoodwill - intangibles;
+        }
+        Financial = new FinancialInputs(years, equityToAssets, tangible);
+    }
+
+    /// <summary>
+    /// Net income to common, when it agrees with diluted EPS x shares; otherwise whichever of the two is closer to the
+    /// cash-flow statement's net income, if close enough (SLF, IAG, POW 2023 are wrong on the income statement, BNS
+    /// 2024-25 on EPS). Null when they can't be reconciled.
+    /// </summary>
+    private static decimal? ReconcileNetIncome(RawReportDataMap income, RawReportDataMap cash)
+    {
+        static bool Close(decimal a, decimal b, decimal tolerance) => Math.Abs(a - b) <= tolerance * Math.Max(Math.Abs(a), Math.Abs(b));
+
+        if (income.FirstPresent("NetIncomeCommonStockholders", "NetIncome") is not decimal netIncome)
+            return null;
+        decimal? cashFlowNetIncome = cash["NetIncomeFromContinuingOperations"];
+        if ((income.FirstPresent("DilutedEPS", "BasicEPS") * income.FirstPresent("DilutedAverageShares", "BasicAverageShares")) is not decimal byEps)
+        {
+            return cashFlowNetIncome is decimal c && c != 0 && !Close(netIncome, c, NetIncomeMatchesCashFlow) ? null : netIncome;
+        }
+        if (Close(netIncome, byEps, NetIncomeMatchesEps))
+            return netIncome;
+        if (cashFlowNetIncome is not decimal cashFlow || cashFlow == 0)
+            return Close(netIncome, byEps, NetIncomeMatchesEpsLoosely) ? netIncome : null;
+        decimal pick = Math.Abs(netIncome - cashFlow) <= Math.Abs(byEps - cashFlow) ? netIncome : byEps;
+        return Close(pick, cashFlow, NetIncomeMatchesCashFlow) ? pick : null;
+    }
+
+    /// <summary>
+    /// A year's economic earnings and average common equity (V5). From the share counts instead when cash was raised
+    /// without new shares (GSY 2023-24); null when many shares were issued without the cash for them, for a takeover (NA 2025).
+    /// </summary>
+    private (decimal? Economic, decimal AverageEquity) EconomicEarnings(
+        decimal openingEquity, decimal closingEquity, RawReportDataMap opening, RawReportDataMap closing,
+        RawReportDataMap income, RawReportDataMap? openingIncome, RawReportDataMap cash, decimal dividends)
+    {
+        decimal openingPreferred = opening["PreferredStock"] ?? 0;
+        decimal closingPreferred = closing["PreferredStock"] ?? 0;
+        // A preferred figure in one of the two years only is a gap in the data, not a redemption
+        decimal preferredInBoth = Math.Min(openingPreferred, closingPreferred);
+        (decimal p0, decimal p1) = openingPreferred > 0 && closingPreferred > 0 ? (openingPreferred, closingPreferred) : (0, 0);
+        decimal averageEquity = (openingEquity - preferredInBoth + closingEquity - preferredInBoth) / 2;
+
+        decimal issued = cash["NetCommonStockIssuance"] ?? 0;
+        decimal economic = closingEquity - openingEquity + dividends - issued - (cash["NetPreferredStockIssuance"] ?? 0);
+
+        decimal? shares = income.FirstPresent("DilutedAverageShares", "BasicAverageShares");
+        decimal? openingShares = openingIncome?.FirstPresent("DilutedAverageShares", "BasicAverageShares");
+        bool Plausible(decimal? count) => count is decimal c && CurNumShares > 0 && c / CurNumShares is >= MinPlausibleShares and <= MaxPlausibleShares;
+        if (!Plausible(shares) || !Plausible(openingShares))
+            return (economic, averageEquity);
+
+        decimal s1 = shares!.Value, s0 = openingShares!.Value;
+        if (issued > 0.1M * openingEquity && s1 < 1.05M * s0)
+            economic = ((closingEquity - p1) / s1 - (openingEquity - p0) / s0) * s1 + dividends;
+        if (s1 > 1.05M * s0 && issued < 0.8M * (s1 - s0) * openingEquity / s0)
+            return (null, averageEquity);
+        return (economic, averageEquity);
     }
 
     /// <summary>

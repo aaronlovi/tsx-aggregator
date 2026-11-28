@@ -2,7 +2,7 @@ import { Component, OnDestroy, OnInit, ChangeDetectionStrategy } from '@angular/
 import { ActivatedRoute } from '@angular/router';
 import { Subscription } from 'rxjs';
 import { CompanyService } from '../services/company.service';
-import { CheckResult, CompanyDetails } from '../models/company.details';
+import { CheckResult, CompanyDetails, FinancialCheck } from '../models/company.details';
 
 @Component({
     selector: 'app-company-details',
@@ -68,6 +68,22 @@ export class CompanyDetailsComponent implements OnInit, OnDestroy {
 
     checkClass(result: CheckResult): Record<string, boolean> {
         return { no: result === 'Fail', na: result === 'NotAvailable' };
+    }
+
+    /** A financial check's figure in its unit; 'n/a' without one. */
+    financialValue(check: FinancialCheck): string {
+        if (check.value === null)
+            return 'n/a';
+        switch (check.unit) {
+            case 'percent': return this.number(check.value, 1) + '%';
+            case 'money': return (check.value < 0 ? '-$' : '$') + this.number(Math.abs(check.value), 0);
+            case 'times': return this.number(check.value, 2) + '×';
+            case 'years': return check.outOf === null ? check.value + ' years' : check.value + ' of ' + check.outOf;
+        }
+    }
+
+    private number(value: number, decimals: number): string {
+        return value.toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
     }
 
     isInputsValid(): boolean {

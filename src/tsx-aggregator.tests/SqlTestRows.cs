@@ -19,13 +19,14 @@ internal static class SqlTestRows {
             + " DELETE FROM processed_instrument_reports; DELETE FROM raw_instrument_processing_state; DELETE FROM instruments");
 
     public static async Task AddInstrument(PostgresTestDatabase db, long instrumentId, string symbol,
-        string exchange = Constants.TsxExchange, DateTime? obsoletedUtc = null, DateTime? lastScrapedUtc = null) =>
+        string exchange = Constants.TsxExchange, DateTime? obsoletedUtc = null, DateTime? lastScrapedUtc = null,
+        string? sector = null, string? industry = null) =>
         _ = await db.Scalar("INSERT INTO instruments (instrument_id, exchange, company_symbol, company_name, instrument_symbol,"
-            + " instrument_name, created_date, obsoleted_date, last_scraped_date)"
-            + " VALUES (@id, @exchange, @symbol, @company_name, @symbol, @instrument_name, @created, @obsoleted, @scraped)",
+            + " instrument_name, created_date, obsoleted_date, last_scraped_date, sector, industry)"
+            + " VALUES (@id, @exchange, @symbol, @company_name, @symbol, @instrument_name, @created, @obsoleted, @scraped, @sector, @industry)",
             ("id", instrumentId), ("exchange", exchange), ("symbol", symbol), ("company_name", symbol + " Inc."),
             ("instrument_name", symbol + " Common Shares"), ("created", Created), ("obsoleted", OrNull(obsoletedUtc)),
-            ("scraped", OrNull(lastScrapedUtc)));
+            ("scraped", OrNull(lastScrapedUtc)), ("sector", (object?)sector ?? DBNull.Value), ("industry", (object?)industry ?? DBNull.Value));
 
     public static async Task AddPrice(PostgresTestDatabase db, long instrumentId, decimal pricePerShare, long numShares,
         DateTime? obsoletedUtc = null) =>

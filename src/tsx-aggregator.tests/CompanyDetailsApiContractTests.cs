@@ -18,6 +18,7 @@ public class CompanyDetailsApiContractTests {
     private const string FixtureDirectory = "deep-value/src/testing";
     private const string FixtureFileName = "company-full-detail-report.json";
     private const string MissingDataFixtureFileName = "company-full-detail-report-missing-data.json";
+    private const string FinancialFixtureFileName = "company-full-detail-report-financial.json";
 
     // ASP.NET Core controllers serialize with JsonSerializerDefaults.Web (camelCase names).
     private static readonly JsonSerializerOptions WebJsonOptions = new(JsonSerializerDefaults.Web) { WriteIndented = true };
@@ -126,6 +127,58 @@ public class CompanyDetailsApiContractTests {
         _ = report.OverallScore.Should().Be(8);
         _ = report.MaxPrice.Should().BeNull();
     }
+
+    /// <summary>
+    /// V5: a fictional bank on the financial scorecard, 13 of 16. Lower earnings 133M (economic), ROE 12.7%: it fails
+    /// check 3 (market cap 2,000M over 1,150M x 1.38), check 7 (6.65%, not over 8%) and check 16 (two years of 8% economic ROE).
+    /// </summary>
+    internal static CompanyFullDetailReport FinancialSampleReport() {
+        const decimal m = 1_000_000M;
+        CompanyFullDetailReport sample = SampleReport();
+        FinancialYear[] years = [
+            new(new DateOnly(2021, 10, 31), 140M * m, 80M * m, 950M * m, 45M * m),
+            new(new DateOnly(2022, 10, 31), 145M * m, 80M * m, 1_000M * m, 48M * m),
+            new(new DateOnly(2023, 10, 31), 150M * m, 160M * m, 1_050M * m, 50M * m),
+            new(new DateOnly(2024, 10, 31), 155M * m, 170M * m, 1_100M * m, 52M * m),
+            new(new DateOnly(2025, 10, 31), 160M * m, 175M * m, 1_150M * m, 55M * m),
+        ];
+        return new CompanyFullDetailReport(
+            exchange: "TSX", companySymbol: "XBNK", instrumentSymbol: "XBNK", companyName: "Example Bank", instrumentName: "Example Bank Common",
+            pricePerShare: 40M,
+            curLongTermDebt: 20_000M * m,
+            curShortTermDebt: 0M,
+            curTotalShareholdersEquity: 1_250M * m,
+            curBookValue: 1_150M * m,
+            curNumShares: 50_000_000,
+            averageNetCashFlow: -300M * m,
+            averageOwnerEarnings: -250M * m,
+            latestOwnerEarnings: null,
+            latestNetCashFlow: null,
+            curDividendsPaid: 55M * m,
+            averageDividendsPaid: 50M * m,
+            curAdjustedRetainedEarnings: 700M * m,
+            oldestRetainedEarnings: 400M * m,
+            numAnnualProcessedCashFlowReports: 5,
+            roe: new RoeInputs(null, null, null, null, []),
+            scoring: new ScoringOptions(),
+            mostRecentAnnualReportDate: new DateTimeOffset(2025, 10, 31, 0, 0, 0, TimeSpan.Zero),
+            mostRecentQuarterlyReportDate: new DateTimeOffset(2026, 7, 31, 0, 0, 0, TimeSpan.Zero),
+            lastUpdatedDate: sample.LastUpdatedDate,
+            reportingCurrency: "CAD",
+            financialGroup: FinancialGroup.Bank,
+            financialInputs: new FinancialInputs(years, 6.2M, 1_150M * m));
+    }
+
+    [Fact]
+    public void FinancialSampleReport_ScoresThirteen() {
+        CompanyFullDetailReport report = FinancialSampleReport();
+
+        _ = report.OverallScore.Should().Be(13);
+        _ = report.FinancialScorecard!.Checks.Where(c => c.Result != CheckResult.Pass).Select(c => c.Number).Should().Equal(3, 7, 16);
+    }
+
+    [Fact]
+    public void FinancialDetailsJson_MatchesSharedFixture() => AssertMatchesFixture(FinancialSampleReport(), FinancialFixtureFileName);
 
     [Fact]
     public void DetailsJson_MatchesSharedFixture() => AssertMatchesFixture(SampleReport(), FixtureFileName);

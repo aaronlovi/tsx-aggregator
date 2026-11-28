@@ -55,7 +55,10 @@ public record ProcessedFullInstrumentReportDto(
     int NumAnnualCashFlowReports,
     DateTimeOffset? MostRecentAnnualReportDate = null,
     DateTimeOffset? MostRecentQuarterlyReportDate = null,
-    DateTimeOffset? LastUpdatedDate = null);
+    DateTimeOffset? LastUpdatedDate = null,
+    // TMX's classification (V5: the financial scorecard); null before the instrument's first scrape with it
+    string? Sector = null,
+    string? Industry = null);
 
 public record InstrumentDto : InstrumentKey {
     // List of company name exceptions that are not considered mutual funds despite naming conventions

@@ -230,6 +230,22 @@ public class StocksDataRequestsProcessor : BackgroundService, IStocksDataRequest
                 annualRoe.Roe = roe;
             item.RoeOwnerEarningsByYear.Add(annualRoe);
         }
+        // V5: the financial scorecard's group, and its inputs only for a financial company
+        if (FinancialGroups.Of(dto.InstrumentSymbol, dto.Sector, dto.Industry) is FinancialGroup group && fields.Financial is FinancialInputs financial) {
+            item.FinancialGroup = group.ToString();
+            item.FinancialEquityToAssetsPct = financial.EquityToAssetsPct;
+            item.FinancialTangibleCommonEquity = financial.TangibleCommonEquity;
+            foreach (models.FinancialYear year in financial.Years) {
+                item.FinancialYears.Add(new FinancialYear {
+                    YearEnd = year.YearEnd.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+                    NetIncome = year.NetIncome,
+                    EconomicEarnings = year.EconomicEarnings,
+                    AverageCommonEquity = year.AverageCommonEquity,
+                    Dividends = year.Dividends,
+                });
+            }
+        }
+
         return item;
     }
 

@@ -90,6 +90,21 @@ message GetStocksDataReplyItem {
     // listing currency, the price's (1 when not converted). Unset rate from an older server: not converted.
     string reporting_currency = 38;
     DecimalValue currency_rate = 39;
+    // V5: "Bank", "Lender", "Insurer" or "Investment" for the financial scorecard; empty for the ordinary one, and then
+    // the inputs below are not sent. Amounts in the listing currency, like the rest.
+    string financial_group = 40;
+    repeated FinancialYear financial_years = 41;  // oldest first
+    DecimalValue financial_equity_to_assets_pct = 42;  // unset: not known
+    DecimalValue financial_tangible_common_equity = 43;
+}
+
+// V5: one year behind the financial scorecard. Unset: not known.
+message FinancialYear {
+    string year_end = 1;  // yyyy-MM-dd
+    DecimalValue net_income = 2;
+    DecimalValue economic_earnings = 3;
+    DecimalValue average_common_equity = 4;
+    DecimalValue dividends = 5;
 }
 
 message GetStockSearchResultsRequest {

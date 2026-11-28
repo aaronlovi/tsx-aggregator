@@ -37,6 +37,9 @@ public sealed record ProcessedReportFields(
     long? LatestOwnerEarnings = null,
     long? LatestNetCashFlow = null) {
 
+    /// <summary>The financial scorecard's inputs (V5); null in reports written before it.</summary>
+    public FinancialInputs? Financial { get; init; }
+
     /// <summary>
     /// X1: the figures in the currency <paramref name="instrumentSymbol"/> trades in, at <paramref name="scoring"/>'s rates.
     /// The share count, the ROE by year (ratios) and <see cref="ReportingCurrency"/> stay as they are. Unchanged when the
@@ -68,6 +71,7 @@ public sealed record ProcessedReportFields(
             RoeCashFlowEquity = ConvertOptional(RoeCashFlowEquity),
             RoeOwnerEarningsNumerator = ConvertOptional(RoeOwnerEarningsNumerator),
             RoeOwnerEarningsEquity = ConvertOptional(RoeOwnerEarningsEquity),
+            Financial = Financial?.Times(rate),
         };
     }
 
@@ -179,7 +183,12 @@ public sealed record ProcessedReportFields(
             curShortTermDebt,
             averageDividendsPaid,
             latestOwnerEarnings,
-            latestNetCashFlow);
+            latestNetCashFlow) {
+            // Optional: reports written before V5 don't have them, and score on the ordinary scorecard until a rebuild.
+            Financial = root.TryGetProperty("Financial", out JsonElement financial) && financial.ValueKind == JsonValueKind.Object
+                ? financial.Deserialize<FinancialInputs>()
+                : null,
+        };
         return true;
     }
 

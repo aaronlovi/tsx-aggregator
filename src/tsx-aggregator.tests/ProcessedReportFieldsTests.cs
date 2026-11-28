@@ -51,6 +51,42 @@ public class ProcessedReportFieldsTests {
     }
 
     [Fact]
+    public void TryParse_FinancialInputs_RoundTripFromTheReport() {
+        // V5: as CompanyReport serializes them
+        var report = new CompanyReport("FIN", "Financial Co", "TSX", 100);
+        report.AddAnnualBalanceSheet(new DateOnly(2024, 12, 31), TestDataFactory.CreateRawReport(("StockholdersEquity", 1_000m), ("TotalAssets", 10_000m)));
+        report.AddAnnualIncomeStatement(new DateOnly(2024, 12, 31), TestDataFactory.CreateRawReport(("NetIncomeCommonStockholders", 100m)));
+        report.AddAnnualCashFlowStatement(new DateOnly(2024, 12, 31), TestDataFactory.CreateRawReport(("NetIncomeFromContinuingOperations", 100m)));
+        report.ProcessReports(new List<string>());
+
+        _ = ProcessedReportFields.TryParse(JsonSerializer.Serialize(report), out ProcessedReportFields? fields).Should().BeTrue();
+
+        _ = fields!.Financial.Should().NotBeNull();
+        _ = fields.Financial!.EquityToAssetsPct.Should().Be(10m);
+        _ = fields.Financial.TangibleCommonEquity.Should().Be(1_000m);
+        _ = fields.Financial.Years.Should().Equal(new FinancialYear(new DateOnly(2024, 12, 31), 100m, null, null, 0m));
+    }
+
+    [Fact]
+    public void TryParse_NoFinancialInputs_IsNull() {
+        // Reports written before V5
+        _ = ProcessedReportFields.TryParse(CompleteJson, out ProcessedReportFields? fields).Should().BeTrue();
+        _ = fields!.Financial.Should().BeNull();
+    }
+
+    [Fact]
+    public void InListingCurrency_ConvertsTheFinancialInputs() {
+        var financial = new FinancialInputs([new FinancialYear(new DateOnly(2025, 12, 31), 100m, 80m, 1_000m, 40m)], 6m, 900m);
+        var fields = new ProcessedReportFields(1, 1, 0, 0, 0, null, null, null, null, null, null, ReportingCurrency: "USD") { Financial = financial };
+
+        FinancialInputs converted = fields.InListingCurrency("ABC", new ScoringOptions { CadPerUsd = 1.5m }).Financial!;
+
+        _ = converted.Years.Should().Equal(new FinancialYear(new DateOnly(2025, 12, 31), 150m, 120m, 1_500m, 60m));
+        _ = converted.TangibleCommonEquity.Should().Be(1_350m);
+        _ = converted.EquityToAssetsPct.Should().Be(6m, "a ratio");
+    }
+
+    [Fact]
     public void TryParse_AverageDividends_ReadsIt() {
         string json = CompleteJson.Replace("\"CurDividendsPaid\": 2.5", "\"CurDividendsPaid\": 2.5, \"AverageDividendsPaid\": 40.4");
         _ = ProcessedReportFields.TryParse(json, out ProcessedReportFields? fields).Should().BeTrue();

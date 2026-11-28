@@ -30,6 +30,7 @@
   "oldestRetainedEarningsEstimated": false,
   "reportingCurrency": null,
   "currencyRate": 1,
+  "financialScorecard": null,
   "curMarketCap": 1250000000,
   "curTotalDebt": 300000000,
   "debtToEquityRatio": null,

@@ -38,7 +38,9 @@ public class CompanyFullDetailReport {
         bool curRetainedEarningsEstimated = false,
         bool oldestRetainedEarningsEstimated = false,
         string? reportingCurrency = null,
-        decimal currencyRate = 1M) {
+        decimal currencyRate = 1M,
+        FinancialGroup? financialGroup = null,
+        FinancialInputs? financialInputs = null) {
 
         Exchange = exchange;
         CompanySymbol = companySymbol;
@@ -77,6 +79,9 @@ public class CompanyFullDetailReport {
         OldestRetainedEarningsEstimated = oldestRetainedEarningsEstimated;
         ReportingCurrency = reportingCurrency;
         CurrencyRate = currencyRate;
+        // Last: it reads the report's other figures and checks
+        FinancialScorecard = financialGroup is FinancialGroup group && financialInputs is not null
+            ? new FinancialScorecard(group, financialInputs, this) : null;
     }
 
     /// <summary>
@@ -126,7 +131,17 @@ public class CompanyFullDetailReport {
         curRetainedEarningsEstimated: item.CurrentRetainedEarningsEstimated,
         oldestRetainedEarningsEstimated: item.OldestRetainedEarningsEstimated,
         reportingCurrency: item.ReportingCurrency.Length > 0 ? item.ReportingCurrency : null,
-        currencyRate: item.CurrencyRate is { } rate && rate > 0M ? rate : 1M); // unset from an older server: not converted
+        currencyRate: item.CurrencyRate is { } rate && rate > 0M ? rate : 1M, // unset from an older server: not converted
+        financialGroup: Enum.TryParse(item.FinancialGroup, out FinancialGroup group) ? group : null,
+        financialInputs: item.FinancialGroup.Length == 0 ? null : new FinancialInputs(
+            [.. item.FinancialYears.Select(y => new FinancialYear(
+                DateOnly.Parse(y.YearEnd, CultureInfo.InvariantCulture),
+                y.NetIncome is null ? null : (decimal)y.NetIncome,
+                y.EconomicEarnings is null ? null : (decimal)y.EconomicEarnings,
+                y.AverageCommonEquity is null ? null : (decimal)y.AverageCommonEquity,
+                y.Dividends is null ? 0M : y.Dividends))],
+            item.FinancialEquityToAssetsPct is null ? null : (decimal)item.FinancialEquityToAssetsPct,
+            item.FinancialTangibleCommonEquity is null ? null : (decimal)item.FinancialTangibleCommonEquity));
 
     public string Exchange { get; init; }
     public string CompanySymbol { get; init; }
@@ -185,6 +200,11 @@ public class CompanyFullDetailReport {
     /// 1 when they were not converted.
     /// </summary>
     public decimal CurrencyRate { get; init; }
+    /// <summary>
+    /// V5: a bank's, lender's, insurer's or investment company's 16 checks, which replace the ordinary ones in the score
+    /// and the max price; null for other companies (the ordinary checks below are still shown).
+    /// </summary>
+    public FinancialScorecard? FinancialScorecard { get; }
 
     // Calculated Properties. Null when an input is null, or a denominator is 0.
 
@@ -226,6 +246,8 @@ public class CompanyFullDetailReport {
     /// </summary>
     public decimal? MaxPrice {
         get {
+            if (FinancialScorecard is not null)
+                return FinancialScorecard.MaxPrice;
             if (CurNumShares <= 0 || CurBookValue is not decimal bookValue
                 || AverageNetCashFlow is not decimal netCashFlow || AverageDividendsPaid is not decimal dividends
                 || ConservativeOwnerEarnings is not decimal ownerEarnings) {
@@ -311,7 +333,10 @@ public class CompanyFullDetailReport {
 
     /// <summary>The 16 checks, in the order the score lists them (16 added by C16). Not serialized: each has its own field.</summary>
     [JsonIgnore]
-    public CheckResult[] AllChecks => [
+    public CheckResult[] AllChecks => FinancialScorecard is not null ? [.. FinancialScorecard.Checks.Select(c => c.Result)] : OrdinaryChecks;
+
+    /// <summary>The ordinary scorecard's 16 checks.</summary>
+    private CheckResult[] OrdinaryChecks => [
         DoesPassCheck_DebtToEquitySmallEnough,
         DoesPassCheck_BookValueBigEnough,
         DoesPassCheck_PriceToBookSmallEnough,

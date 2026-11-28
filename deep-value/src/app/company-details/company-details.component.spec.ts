@@ -10,6 +10,7 @@ import { RelativeTimePipe } from '../pipes/relative-time.pipe';
 import { CompanyDetails } from '../models/company.details';
 import detailsFixture from '../../testing/company-full-detail-report.json';
 import missingDataFixture from '../../testing/company-full-detail-report-missing-data.json';
+import financialFixture from '../../testing/company-full-detail-report-financial.json';
 
 describe('CompanyDetailsComponent', () => {
   let component: CompanyDetailsComponent;
@@ -94,6 +95,47 @@ describe('CompanyDetailsComponent', () => {
     const latest = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('.latest-year'))
       .map(cell => cell.textContent?.trim());
     expect(latest).toEqual(['latest $20,000,000', 'latest $0', 'latest -$5,000,000']);
+  });
+
+  it('shows the financial scorecard for a financial company', () => {
+    companyServiceSpy.getCompanyDetails.mockReturnValue(of(financialFixture as CompanyDetails));
+
+    fixture.detectChanges();
+
+    const root = fixture.nativeElement as HTMLElement;
+    expect(root.querySelector('.financial-scorecard h3')?.textContent?.trim()).toBe('Financial Scorecard (bank)');
+    const rows = Array.from(root.querySelectorAll('.financial-scorecard tbody tr'));
+    expect(rows).toHaveLength(16);
+    const cells = (i: number) => Array.from(rows[i].querySelectorAll('td')).map(c => c.textContent?.replace(/\s+/g, ' ').trim());
+    expect(cells(0)).toEqual(['1', 'Equity ÷ assets (less segregated funds) ≥ 5%', '6.2%', 'Yes']);
+    expect(cells(1)).toEqual(['2', 'Tangible common equity > $150M', '$1,150,000,000', 'Yes']);
+    expect(cells(2)).toEqual(['3', 'Market cap ≤ tangible book × (lower ROE − 3%) ÷ 7%, at most 3×', '1.26×', 'No']);
+    expect(cells(11)[2]).toBe('5 years');
+    expect(cells(15)).toEqual(['16', 'Economic ROE > 10% in all but one of the last years', '3 of 5', 'No']);
+    expect(root.querySelector('.score-source')?.textContent?.trim()).toBe('financial scorecard');
+    expect(root.querySelector('.ordinary-not-scored')).not.toBeNull();
+  });
+
+  it('has no financial scorecard for other companies', () => {
+    companyServiceSpy.getCompanyDetails.mockReturnValue(of(detailsFixture as CompanyDetails));
+
+    fixture.detectChanges();
+
+    const root = fixture.nativeElement as HTMLElement;
+    expect(root.querySelector('.financial-scorecard')).toBeNull();
+    expect(root.querySelector('.score-source')).toBeNull();
+    expect(root.querySelector('.ordinary-not-scored')).toBeNull();
+  });
+
+  it('shows n/a for a financial check without a figure', () => {
+    const details = structuredClone(financialFixture) as CompanyDetails;
+    details.financialScorecard!.checks[0] = { ...details.financialScorecard!.checks[0], value: null, result: 'NotAvailable' };
+    companyServiceSpy.getCompanyDetails.mockReturnValue(of(details));
+
+    fixture.detectChanges();
+
+    const first = (fixture.nativeElement as HTMLElement).querySelector('.financial-scorecard tbody tr');
+    expect(Array.from(first!.querySelectorAll('td')).slice(2).map(c => c.textContent?.trim())).toEqual(['n/a', 'n/a']);
   });
 
   it('says when the figures were converted from the reporting currency', () => {

@@ -148,3 +148,24 @@ div.table-container {
   font-size: 0.9em;
   opacity: 0.8;
 }
+
+.ordinary-not-scored,
+.score-source {
+  font-size: 0.8em;
+  font-weight: normal;
+  opacity: 0.8;
+}
+
+.score-source {
+  margin-left: 0.5rem;
+}
+
+.financial-scorecard {
+  margin-top: 1.5rem;
+}
+
+.financial-scorecard__note {
+  max-width: 60rem;
+  font-size: 0.9em;
+  opacity: 0.8;
+}

@@ -236,6 +236,65 @@ public sealed class StocksDataRequestsProcessorRequestTests : IAsyncLifetime {
         ((decimal)item.CurrencyRate).Should().Be(1.40m);
     }
 
+    private static JsonObject FinancialJson() {
+        JsonObject json = FullReportJson();
+        json["Financial"] = new JsonObject {
+            ["Years"] = new JsonArray(
+                new JsonObject { ["YearEnd"] = "2024-10-31", ["NetIncome"] = 100m, ["EconomicEarnings"] = null, ["AverageCommonEquity"] = null, ["Dividends"] = 30m },
+                new JsonObject { ["YearEnd"] = "2025-10-31", ["NetIncome"] = 120.5m, ["EconomicEarnings"] = 90m, ["AverageCommonEquity"] = 1_000m, ["Dividends"] = 35m }),
+            ["EquityToAssetsPct"] = 6.1m,
+            ["TangibleCommonEquity"] = 950m,
+        };
+        return json;
+    }
+
+    [Fact]
+    public async Task StocksRequest_Financial_SendsItsGroupAndInputs() {
+        // V5: the group from the instrument's sector and industry
+        SetupStocks(Dto("BNK", FinancialJson().ToJsonString()) with { Sector = "Finance", Industry = "Banking" });
+        GetStocksDataReplyItem item = (await RequestStocks()).StocksData.Should().ContainSingle().Subject;
+
+        item.FinancialGroup.Should().Be("Bank");
+        ((decimal)item.FinancialEquityToAssetsPct).Should().Be(6.1m);
+        ((decimal)item.FinancialTangibleCommonEquity).Should().Be(950m);
+        item.FinancialYears.Should().HaveCount(2);
+        item.FinancialYears[0].YearEnd.Should().Be("2024-10-31");
+        ((decimal)item.FinancialYears[0].NetIncome).Should().Be(100m);
+        item.FinancialYears[0].EconomicEarnings.Should().BeNull();
+        item.FinancialYears[0].AverageCommonEquity.Should().BeNull();
+        ((decimal)item.FinancialYears[1].NetIncome).Should().Be(120.5m);
+        ((decimal)item.FinancialYears[1].EconomicEarnings).Should().Be(90m);
+        ((decimal)item.FinancialYears[1].AverageCommonEquity).Should().Be(1_000m);
+        ((decimal)item.FinancialYears[1].Dividends).Should().Be(35m);
+
+        CompanyFullDetailReport report = CompanyFullDetailReport.FromReplyItem(item);
+        report.FinancialScorecard.Should().NotBeNull();
+        report.FinancialScorecard!.Group.Should().Be(FinancialGroup.Bank);
+        report.FinancialScorecard.EquityToAssetsPct.Should().Be(6.1m);
+    }
+
+    [Fact]
+    public async Task StocksRequest_Financial_InputsInTheListingCurrency() {
+        JsonObject json = FinancialJson();
+        json["ReportingCurrency"] = "USD";
+        SetupStocks(Dto("BNK", json.ToJsonString()) with { Sector = "Finance", Industry = "Insurance" });
+        GetStocksDataReplyItem item = (await RequestStocks()).StocksData.Should().ContainSingle().Subject;
+
+        item.FinancialGroup.Should().Be("Insurer");
+        ((decimal)item.FinancialTangibleCommonEquity).Should().Be(1_330m);
+        ((decimal)item.FinancialYears[1].NetIncome).Should().Be(168.7m);
+    }
+
+    [Fact]
+    public async Task StocksRequest_NotAFinancial_NoGroupOrInputs() {
+        SetupStocks(Dto("BNK", FinancialJson().ToJsonString()) with { Sector = "Industrials", Industry = "Railroads" });
+        GetStocksDataReplyItem item = (await RequestStocks()).StocksData.Should().ContainSingle().Subject;
+
+        item.FinancialGroup.Should().BeEmpty();
+        item.FinancialYears.Should().BeEmpty();
+        CompanyFullDetailReport.FromReplyItem(item).FinancialScorecard.Should().BeNull();
+    }
+
     [Fact]
     public async Task StocksRequest_CadReporter_HasRateOne() {
         GetStocksDataReplyItem item = await RequestSingleItem(FullReportJson());

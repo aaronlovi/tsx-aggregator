@@ -79,7 +79,7 @@ public sealed class ProcessedStockDataSqlTests(PostgresTestDatabase db) : IClass
     [PostgresFact]
     public async Task ByExchange_MapsInstrumentFields_CountsCurrentAnnualCashFlowReports_AndLatestReportDates() {
         await SqlTestRows.ClearAll(db);
-        await SqlTestRows.AddInstrument(db, 7, "RY", lastScrapedUtc: LastScraped);
+        await SqlTestRows.AddInstrument(db, 7, "RY", lastScrapedUtc: LastScraped, sector: "Finance", industry: "Banking");
         await SqlTestRows.AddProcessedReport(db, 7, "{\"score\":15}", ReportCreated);
         await SqlTestRows.AddRawReport(db, 1, 7, ReportTypes.CashFlow, ReportPeriodTypes.Annual, new DateOnly(2023, 10, 31));
         await SqlTestRows.AddRawReport(db, 2, 7, ReportTypes.CashFlow, ReportPeriodTypes.Annual, new DateOnly(2024, 10, 31));
@@ -134,7 +134,7 @@ public sealed class ProcessedStockDataSqlTests(PostgresTestDatabase db) : IClass
     [PostgresFact]
     public async Task BySymbol_MapsEveryFieldLikeByExchange() {
         await SqlTestRows.ClearAll(db);
-        await SqlTestRows.AddInstrument(db, 7, "RY", lastScrapedUtc: LastScraped);
+        await SqlTestRows.AddInstrument(db, 7, "RY", lastScrapedUtc: LastScraped, sector: "Finance", industry: "Banking");
         await SqlTestRows.AddProcessedReport(db, 7, "{\"score\":15}", ReportCreated);
         await SqlTestRows.AddRawReport(db, 1, 7, ReportTypes.CashFlow, ReportPeriodTypes.Annual, new DateOnly(2024, 10, 31));
         await SqlTestRows.AddRawReport(db, 2, 7, ReportTypes.CashFlow, ReportPeriodTypes.Annual, new DateOnly(2025, 10, 31));
@@ -158,7 +158,9 @@ public sealed class ProcessedStockDataSqlTests(PostgresTestDatabase db) : IClass
             NumAnnualCashFlowReports: 2,
             MostRecentAnnualReportDate: new DateTimeOffset(2025, 10, 31, 0, 0, 0, TimeSpan.Zero),
             MostRecentQuarterlyReportDate: new DateTimeOffset(2026, 7, 31, 0, 0, 0, TimeSpan.Zero),
-            LastUpdatedDate: new DateTimeOffset(LastScraped)));
+            LastUpdatedDate: new DateTimeOffset(LastScraped),
+            Sector: "Finance",
+            Industry: "Banking"));
         (await ByExchange()).Should().ContainEquivalentOf(row);
     }
 

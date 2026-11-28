@@ -9,7 +9,7 @@ namespace dbm_persistence;
 /// The shared query and row mapping of <see cref="GetProcessedStockDataByExchangeStmt"/> and
 /// <see cref="GetProcessedStockDataByExchangeAndInstrumentSymbolStmt"/> (code review R55): the current processed report of
 /// each listed instrument on <c>@exchange</c> that has current annual cash-flow reports, with their count and the latest
-/// annual and quarterly report dates. A new column goes in <see cref="BuildSql"/> and <see cref="ReadRow"/> only.
+/// annual and quarterly report dates, and the sector and industry (V5). A new column goes in <see cref="BuildSql"/> and <see cref="ReadRow"/> only.
 /// </summary>
 internal abstract class ProcessedStockDataStmtBase : QueryDbStmtBase {
     // Per instance, so concurrent statements never see a half-filled set of ordinals.
@@ -26,7 +26,7 @@ internal abstract class ProcessedStockDataStmtBase : QueryDbStmtBase {
         + "    AND report_period_type = " + (int)Constants.ReportPeriodTypes.Annual + " AND is_current = TRUE) as last_annual_report_date,"
         + " (SELECT MAX(report_date) FROM instrument_reports WHERE instrument_id = i.instrument_id"
         + "    AND report_period_type = " + (int)Constants.ReportPeriodTypes.Quarterly + " AND is_current = TRUE) as last_quarterly_report_date,"
-        + " i.last_scraped_date as last_updated_date"
+        + " i.last_scraped_date as last_updated_date, i.sector, i.industry"
         + " FROM instruments i JOIN processed_instrument_reports pir ON i.instrument_id = pir.instrument_id"
         + " JOIN instrument_reports ir ON i.instrument_id = ir.instrument_id"
         + " WHERE i.obsoleted_date IS NULL"
@@ -37,7 +37,7 @@ internal abstract class ProcessedStockDataStmtBase : QueryDbStmtBase {
         + " AND ir.report_period_type = " + (int)Constants.ReportPeriodTypes.Annual
         + " AND ir.is_current = TRUE"
         + " GROUP BY i.instrument_id, i.company_symbol, i.company_name, i.instrument_symbol, i.instrument_name,"
-        + " pir.report_json, i.created_date, pir.created_date, i.last_scraped_date";
+        + " pir.report_json, i.created_date, pir.created_date, i.last_scraped_date, i.sector, i.industry";
 
     protected sealed override void BeforeRowProcessing(NpgsqlDataReader reader) {
         base.BeforeRowProcessing(reader);
@@ -58,7 +58,9 @@ internal abstract class ProcessedStockDataStmtBase : QueryDbStmtBase {
         NumAnnualCashFlowReports: reader.GetInt32(_ordinals.NumReports),
         MostRecentAnnualReportDate: ReadNullableUtc(reader, _ordinals.LastAnnualReportDate),
         MostRecentQuarterlyReportDate: ReadNullableUtc(reader, _ordinals.LastQuarterlyReportDate),
-        LastUpdatedDate: ReadNullableUtc(reader, _ordinals.LastUpdatedDate));
+        LastUpdatedDate: ReadNullableUtc(reader, _ordinals.LastUpdatedDate),
+        Sector: reader.IsDBNull(_ordinals.Sector) ? null : reader.GetString(_ordinals.Sector),
+        Industry: reader.IsDBNull(_ordinals.Industry) ? null : reader.GetString(_ordinals.Industry));
 
     private static DateTimeOffset? ReadNullableUtc(NpgsqlDataReader reader, int ordinal) =>
         reader.IsDBNull(ordinal) ? null : reader.GetDateTime(ordinal).EnsureUtc();
@@ -76,6 +78,8 @@ internal abstract class ProcessedStockDataStmtBase : QueryDbStmtBase {
         public readonly int LastAnnualReportDate;
         public readonly int LastQuarterlyReportDate;
         public readonly int LastUpdatedDate;
+        public readonly int Sector;
+        public readonly int Industry;
 
         public Ordinals(NpgsqlDataReader reader) {
             InstrumentId = reader.GetOrdinal("instrument_id");
@@ -90,6 +94,8 @@ internal abstract class ProcessedStockDataStmtBase : QueryDbStmtBase {
             LastAnnualReportDate = reader.GetOrdinal("last_annual_report_date");
             LastQuarterlyReportDate = reader.GetOrdinal("last_quarterly_report_date");
             LastUpdatedDate = reader.GetOrdinal("last_updated_date");
+            Sector = reader.GetOrdinal("sector");
+            Industry = reader.GetOrdinal("industry");
         }
     }
 }

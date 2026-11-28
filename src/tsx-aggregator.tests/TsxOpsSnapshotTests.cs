@@ -300,6 +300,28 @@ public class TsxOpsSnapshotTests {
     }
 
     [Fact]
+    public void RowBuilder_Financial_IsScoredOnTheFinancialScorecard() {
+        // V5: the group from the sector and industry, as tsx-aggregator decides it
+        var years = Enumerable.Range(2021, 5).Select(y => new FinancialYear(new DateOnly(y, 12, 31), 150_000_000M, 150_000_000M, 1_000_000_000M, 50_000_000M)).ToList();
+        ProcessedReportFields fields = AllPassFields with { Financial = new FinancialInputs(years, 6M, 1_000_000_000M) };
+        SnapshotInstrument bank = Instrument with { Sector = "Finance", Industry = "Banking" };
+
+        Dictionary<string, string> row = SnapshotRowBuilder.Build(bank, fields, new ScoringOptions());
+
+        _ = row["fin_group"].Should().Be("Bank");
+        _ = row["fin_lower_earnings"].Should().Be("150000000");
+        _ = row["fin_roe_ni"].Should().Be("0.15");
+        _ = row["fin_book_multiple"].Should().NotBeEmpty();
+        _ = row["c03"].Should().Be("P"); // $10: under the 1,714M limit
+        _ = row["c07"].Should().Be("P"); // 15% > 8%
+        _ = row[Snapshot.ScoreColumn].Should().Be("16");
+
+        Dictionary<string, string> ordinary = SnapshotRowBuilder.Build(Instrument, fields, new ScoringOptions());
+        _ = ordinary["fin_group"].Should().BeEmpty();
+        _ = ordinary["fin_lower_earnings"].Should().BeEmpty();
+    }
+
+    [Fact]
     public void RowBuilder_HasTheSectorAndIndustry() {
         Dictionary<string, string> row = SnapshotRowBuilder.Build(Instrument with { Sector = "Finance", Industry = "Insurance" }, AllPassFields, new ScoringOptions());
 
