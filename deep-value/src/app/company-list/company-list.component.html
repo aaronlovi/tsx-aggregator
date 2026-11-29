@@ -39,6 +39,12 @@
       <td mat-cell *matCellDef="let company" class="data-table__cell">{{ company.companyName }}</td>
     </ng-container>
 
+    <!-- Scorecard Column: a bank, lender, insurer or investment company is scored on its own scorecard -->
+    <ng-container matColumnDef="scorecard">
+      <th mat-header-cell *matHeaderCellDef class="data-table__header">Scorecard</th>
+      <td mat-cell *matCellDef="let company" class="data-table__cell">{{ company.scorecard ?? '—' }}</td>
+    </ng-container>
+
     <!-- Price Per Share Column -->
     <ng-container matColumnDef="pricePerShare">
       <th mat-header-cell *matHeaderCellDef class="data-table__header data-table__header--numeric">Price Per Share</th>
@@ -68,32 +74,36 @@
     <!-- Estimated Next Year Total Return (from Cash Flow) Column -->
     <ng-container matColumnDef="estimatedNextYearTotalReturnPercentageFromCashFlow">
       <th mat-header-cell *matHeaderCellDef class="data-table__header data-table__header--numeric">Est. Next Year Total Return From Cash Flow</th>
-      <td mat-cell *matCellDef="let company" class="data-table__cell data-table__cell--numeric">
-        {{ company.estimatedNextYearTotalReturnPercentageFromCashFlow === null ? 'n/a' : (company.estimatedNextYearTotalReturnPercentageFromCashFlow / 100.0 | percent:'1.2-2') }}
+      <td mat-cell *matCellDef="let company" class="data-table__cell data-table__cell--numeric"
+          [matTooltip]="company.isFinancial ? financialTooltips.returnFromCashFlow : ''">
+        {{ company.shownReturnFromCashFlow === null ? 'n/a' : (company.shownReturnFromCashFlow / 100.0 | percent:'1.2-2') }}@if (company.isFinancial) {<sup class="fin-marker">f</sup>}
       </td>
     </ng-container>
 
     <!-- Estimated Next Year Total Return (from Owner Earnings) Column -->
     <ng-container matColumnDef="estimatedNextYearTotalReturnPercentageOwnerEarnings">
       <th mat-header-cell *matHeaderCellDef class="data-table__header data-table__header--numeric">Est. Next Year Total Return From Owner Earnings</th>
-      <td mat-cell *matCellDef="let company" class="data-table__cell data-table__cell--numeric">
-        {{ company.estimatedNextYearTotalReturnPercentageOwnerEarnings === null ? 'n/a' : (company.estimatedNextYearTotalReturnPercentageOwnerEarnings / 100.0 | percent:'1.2-2') }}
+      <td mat-cell *matCellDef="let company" class="data-table__cell data-table__cell--numeric"
+          [matTooltip]="company.isFinancial ? financialTooltips.returnFromOwnerEarnings : ''">
+        {{ company.shownReturnFromOwnerEarnings === null ? 'n/a' : (company.shownReturnFromOwnerEarnings / 100.0 | percent:'1.2-2') }}@if (company.isFinancial) {<sup class="fin-marker">f</sup>}
       </td>
     </ng-container>
 
     <!-- ROE from Cash Flow Column -->
     <ng-container matColumnDef="roeFromCashFlow">
       <th mat-header-cell *matHeaderCellDef class="data-table__header data-table__header--numeric">ROE (CF)</th>
-      <td mat-cell *matCellDef="let company" class="data-table__cell data-table__cell--numeric">
-        {{ (company.returnOnEquity_FromCashFlow | percent:'1.2-2') ?? 'n/a' }}
+      <td mat-cell *matCellDef="let company" class="data-table__cell data-table__cell--numeric"
+          [matTooltip]="company.isFinancial ? financialTooltips.roeFromCashFlow : ''">
+        {{ (company.shownRoeFromCashFlow | percent:'1.2-2') ?? 'n/a' }}@if (company.isFinancial) {<sup class="fin-marker">f</sup>}
       </td>
     </ng-container>
 
     <!-- ROE from Owner Earnings Column -->
     <ng-container matColumnDef="roeFromOwnerEarnings">
       <th mat-header-cell *matHeaderCellDef class="data-table__header data-table__header--numeric">ROE (OE)</th>
-      <td mat-cell *matCellDef="let company" class="data-table__cell data-table__cell--numeric">
-        {{ (company.returnOnEquity_FromOwnerEarnings | percent:'1.2-2') ?? 'n/a' }}
+      <td mat-cell *matCellDef="let company" class="data-table__cell data-table__cell--numeric"
+          [matTooltip]="company.isFinancial ? financialTooltips.roeFromOwnerEarnings : ''">
+        {{ (company.shownRoeFromOwnerEarnings | percent:'1.2-2') ?? 'n/a' }}@if (company.isFinancial) {<sup class="fin-marker">f</sup>}
       </td>
     </ng-container>
 

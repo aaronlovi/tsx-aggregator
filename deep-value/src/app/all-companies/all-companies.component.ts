@@ -1,5 +1,5 @@
 import { Component, OnDestroy, OnInit, ChangeDetectionStrategy } from '@angular/core';
-import { CompanySummary } from '../models/company.summary';
+import { CompanySummary, FINANCIAL_COLUMN_TOOLTIPS } from '../models/company.summary';
 import { PagingData } from '../models/paging_data';
 import { CompanyService } from '../services/company.service';
 
@@ -14,6 +14,7 @@ export class AllCompaniesComponent implements OnInit, OnDestroy {
     displayedColumns: string[] = [
         'instrumentSymbol',
         'companyName',
+        'scorecard',
         'pricePerShare',
         'maxPrice',
         'percentageUpside',
@@ -24,6 +25,8 @@ export class AllCompaniesComponent implements OnInit, OnDestroy {
         'roeFromOwnerEarnings',
         'overallScore'
     ];
+    /** Tooltips for a financial company's figures in the return and ROE columns. */
+    readonly financialTooltips = FINANCIAL_COLUMN_TOOLTIPS;
     companies: CompanySummary[] = [];
     loading: boolean = false;
     errorMsg: string = '';

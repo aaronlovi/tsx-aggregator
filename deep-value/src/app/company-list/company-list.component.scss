@@ -58,7 +58,8 @@
     // the <th> and <td> for each matColumnDef. With `table-layout: fixed`,
     // widths set on the <th> drive the whole column.
     .mat-column-instrumentSymbol { width: 7%; }
-    .mat-column-companyName      { width: 14%; }
+    .mat-column-companyName      { width: 11%; }
+    .mat-column-scorecard        { width: 6%; }
     .mat-column-pricePerShare    { width: 7%; }
     .mat-column-maxPrice         { width: 7%; }
     .mat-column-percentageUpside { width: 6%; }
@@ -68,7 +69,7 @@
     .mat-column-roeFromCashFlow      { width: 6%; }
     .mat-column-roeFromOwnerEarnings { width: 6%; }
     .mat-column-overallScore         { width: 7%; }
-    .mat-column-lastUpdated          { width: 13%; }
+    .mat-column-lastUpdated          { width: 10%; }
 
     .data-table__header {
         padding: 5px 8px 5px 8px;
@@ -130,6 +131,12 @@
         margin-right: 4px;
         color: #b35c00;
     }
+}
+
+.fin-marker {
+    margin-left: 2px;
+    color: #1976d2;
+    font-weight: 600;
 }
 
 .na-count {

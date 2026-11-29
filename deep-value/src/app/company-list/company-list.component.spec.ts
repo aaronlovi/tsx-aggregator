@@ -88,6 +88,32 @@ describe('CompanyListComponent', () => {
     });
   });
 
+  it("shows a financial company's scorecard and its own ROE and yields, marked, and an ordinary company's as before", () => {
+    companyServiceSpy.getCompanies.mockReturnValue(of([
+      new CompanySummary({
+        exchange: 'TSX', instrumentSymbol: 'URB', companyName: 'Urbana', pricePerShare: 8.66, overallScore: 16, scoringState: 'Scored',
+        scorecard: 'Investment', returnOnEquity_FromCashFlow: 0.0142, returnOnEquity_FromOwnerEarnings: 0.0164,
+        financialRoeNetIncome: 0.1726, financialRoeEconomic: 0.1706, financialEarningsYieldPct: 17.8, financialLowerEarningsYieldPct: 17.6,
+      }),
+      new CompanySummary({
+        exchange: 'TSX', instrumentSymbol: 'TAL', companyName: 'PetroTal', pricePerShare: 0.5, overallScore: 16, scoringState: 'Scored',
+        scorecard: 'Ordinary', returnOnEquity_FromCashFlow: 0.151, returnOnEquity_FromOwnerEarnings: 0.187,
+        estimatedNextYearTotalReturnPercentage_FromCashFlow: 17.46, estimatedNextYearTotalReturnPercentage_FromOwnerEarnings: 21.62,
+      }),
+    ]));
+
+    fixture.detectChanges();
+
+    const rows = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('tr.data-table__row'))
+      .map(row => Array.from(row.querySelectorAll('td')).map(cell => cell.textContent?.replace(/\s+/g, ' ').trim()));
+    expect(rows[0]).toContain('Investment');
+    expect(rows[0]).toEqual(expect.arrayContaining(['17.80%f', '17.60%f', '17.26%f', '17.06%f']));
+    expect(rows[1]).toContain('Ordinary');
+    expect(rows[1]).toEqual(expect.arrayContaining(['17.46%', '21.62%', '15.10%', '18.70%']));
+    expect((fixture.nativeElement as HTMLElement).querySelectorAll('.fin-marker')).toHaveLength(4);
+    fixture.destroy();
+  });
+
   it('shows rebuilding or failed instead of a score for a company not scored yet', () => {
     const row = (symbol: string, scoringState: string) => new CompanySummary({
       exchange: 'TSX', instrumentSymbol: symbol, companyName: symbol + ' Corp', pricePerShare: 25, overallScore: 0, notAvailableCount: 16, scoringState,
