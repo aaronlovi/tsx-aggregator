@@ -18,6 +18,10 @@ public class CompanyReport
     private readonly SortedDictionary<DateOnly, RawReportDataMap> _nonAnnualRawBalanceSheets;
 
     private readonly SortedDictionary<DateOnly, CashFlowItem> _annualProcessedCashFlowItems;
+    private readonly Dictionary<DateOnly, EconomicEarningsGuard> _economicEarningsGuards = new();
+
+    /// <summary>TMX's accumulated other comprehensive income (Q-16; M-12, M-18).</summary>
+    internal const string AociKey = "GainsLossesNotAffectingRetainedEarnings";
 
     // An opening annual balance sheet counts for ROE only if it is about a year before the closing one (decision 24).
     // The minimum also says whether an annual cash-flow statement counts as a year (V12).
@@ -187,6 +191,12 @@ public class CompanyReport
     /// capex fields after V11 and V7, which the shared core's adapter doesn't use).
     /// </summary>
     internal IReadOnlyDictionary<DateOnly, CashFlowItem> AnnualCashFlowItems => _annualProcessedCashFlowItems;
+
+    /// <summary>
+    /// The years whose economic earnings a V5 guard set (W-14): from the share counts (GSY) or none (NA's takeover). Only
+    /// years with an opening sheet and both share counts; the shared core takes them as overrides.
+    /// </summary>
+    internal IReadOnlyDictionary<DateOnly, EconomicEarningsGuard> EconomicEarningsGuards => _economicEarningsGuards;
 
     /// <summary>The annual income statements as reported, kept after V12b, oldest first.</summary>
     internal IReadOnlyDictionary<DateOnly, RawReportDataMap> AnnualRawIncomeStatements => _annualRawIncomeStatements;
@@ -677,7 +687,16 @@ public class CompanyReport
             decimal? economic = null;
             decimal? averageEquity = null;
             if (opening?["StockholdersEquity"] is decimal openingEquity && sheet["StockholdersEquity"] is decimal closingEquity)
-                (economic, averageEquity) = EconomicEarnings(openingEquity, closingEquity, opening, sheet, income, openingIncome, cash, dividends);
+            {
+                EconomicEarningsResult result = EconomicEarnings(openingEquity, closingEquity, opening, sheet, income, openingIncome, cash, dividends);
+                economic = result.Economic;
+                averageEquity = result.AverageEquity;
+                if (result.Guarded)
+                {
+                    decimal aociChange = opening[AociKey] is decimal a0 && sheet[AociKey] is decimal a1 ? a1 - a0 : 0;
+                    _economicEarningsGuards[date] = new EconomicEarningsGuard(result.Economic, aociChange);
+                }
+            }
 
             decimal gains = SaleGainsOf(cash, netIncome);
 
@@ -741,7 +760,7 @@ public class CompanyReport
     /// A year's economic earnings and average common equity (V5). From the share counts instead when cash was raised
     /// without new shares (GSY 2023-24); null when many shares were issued without the cash for them, for a takeover (NA 2025).
     /// </summary>
-    private (decimal? Economic, decimal AverageEquity) EconomicEarnings(
+    private EconomicEarningsResult EconomicEarnings(
         decimal openingEquity, decimal closingEquity, RawReportDataMap opening, RawReportDataMap closing,
         RawReportDataMap income, RawReportDataMap? openingIncome, RawReportDataMap cash, decimal dividends)
     {
@@ -759,14 +778,18 @@ public class CompanyReport
         decimal? openingShares = openingIncome?.FirstPresent("DilutedAverageShares", "BasicAverageShares");
         bool Plausible(decimal? count) => count is decimal c && CurNumShares > 0 && c / CurNumShares is >= MinPlausibleShares and <= MaxPlausibleShares;
         if (!Plausible(shares) || !Plausible(openingShares))
-            return (economic, averageEquity);
+            return new EconomicEarningsResult(economic, averageEquity, Guarded: false);
 
         decimal s1 = shares!.Value, s0 = openingShares!.Value;
+        bool guarded = false;
         if (issued > 0.1M * openingEquity && s1 < 1.05M * s0)
+        {
             economic = ((closingEquity - p1) / s1 - (openingEquity - p0) / s0) * s1 + dividends;
+            guarded = true;
+        }
         if (s1 > 1.05M * s0 && issued < 0.8M * (s1 - s0) * openingEquity / s0)
-            return (null, averageEquity);
-        return (economic, averageEquity);
+            return new EconomicEarningsResult(null, averageEquity, Guarded: true);
+        return new EconomicEarningsResult(economic, averageEquity, guarded);
     }
 
     /// <summary>

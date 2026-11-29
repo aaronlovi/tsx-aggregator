@@ -15,9 +15,6 @@ public static class ScoringInputAdapter {
     /// <summary>The year IFRS 17 reset insurers' equity: its change is not earnings (as tsx's financial scorecard).</summary>
     private const int Ifrs17ResetYear = 2022;
 
-    /// <summary>TMX's accumulated other comprehensive income (Q-16; M-12, M-18).</summary>
-    private const string AociKey = "GainsLossesNotAffectingRetainedEarnings";
-
     /// <summary>
     /// The core's input (T4, T5a): years, annual and current balance sheets, the newest report date and, for a
     /// financial company, its group and financial years. The reporting currency is the newest complete set's tag, else
@@ -47,7 +44,7 @@ public static class ScoringInputAdapter {
             FinancialYears: financial ? FinancialYears(report, years, coreGroup) : Array.Empty<CoreFinancialYear>(),
             LatestAnnualTotalAssets: financial ? newestAnnualSheet?["TotalAssets"] : null,
             LatestAnnualSeparateAccountAssets: financial ? newestAnnualSheet?["SeparateAccountAssets"] : null,
-            TangibleEquityIntangibles: null);
+            TangibleEquityIntangibles: financial ? TangibleEquityIntangibles(report) : null);
     }
 
     /// <summary>tsx's group (V5) as the core's; null is the ordinary scorecard.</summary>
@@ -63,7 +60,8 @@ public static class ScoringInputAdapter {
     /// <summary>
     /// One financial year per annual year, newest first (T5a): net income to common reconciled as V5 does (null without
     /// an income statement or when it can't be reconciled), common dividends as Abs, sale gains under V5's guard, and
-    /// an insurer's 2022 economic earnings marked unusable (IFRS 17 reset its equity).
+    /// an insurer's 2022 economic earnings marked unusable (IFRS 17 reset its equity). A year whose economic earnings a
+    /// V5 guard set carries them as the W-14 override (T5b), for a bank or lender without the AOCI change, as M-18 measured.
     /// </summary>
     private static List<CoreFinancialYear> FinancialYears(CompanyReport report, IReadOnlyList<AnnualYear> years, CoreFinancialGroup group) {
         List<CoreFinancialYear> financialYears = new(years.Count);
@@ -72,17 +70,28 @@ public static class ScoringInputAdapter {
             decimal? netIncome = report.AnnualRawIncomeStatements.TryGetValue(year.YearEnd, out RawReportDataMap? income)
                 ? CompanyReport.ReconcileNetIncome(income, cash)
                 : null;
+            bool guarded = report.EconomicEarningsGuards.TryGetValue(year.YearEnd, out EconomicEarningsGuard? guard);
+            decimal? economicOverride = guarded && group is CoreFinancialGroup.Bank or CoreFinancialGroup.Lender
+                ? guard!.Economic - guard.AociChange
+                : guard?.Economic;
             financialYears.Add(new CoreFinancialYear(
                 YearEnd: year.YearEnd,
                 NetIncomeToCommon: netIncome,
                 CommonDividends: CompanyReport.CommonDividendsOf(cash),
                 SaleGains: CompanyReport.SaleGainsOf(cash, netIncome),
                 EconomicEarningsUsable: !(group == CoreFinancialGroup.Insurer && year.YearEnd.Year == Ifrs17ResetYear),
-                HasEconomicEarningsOverride: false,
-                EconomicEarningsOverride: null));
+                HasEconomicEarningsOverride: guarded,
+                EconomicEarningsOverride: economicOverride));
         }
         return financialYears;
     }
+
+    /// <summary>
+    /// FI-6's guard (T5b): intangibles over half of the current equity are the provider's mistake (GWO, FFH), so tangible
+    /// equity counts none; null (the current sheet's intangibles) otherwise. The book value shown keeps them.
+    /// </summary>
+    private static decimal? TangibleEquityIntangibles(CompanyReport report) =>
+        report.CurTotalShareholdersEquity is decimal equity && report.CurIntangibles > 0.5m * equity ? 0m : null;
 
     /// <summary>The newest annual balance sheet kept; null when there is none.</summary>
     private static RawReportDataMap? NewestAnnualSheet(CompanyReport report) {
@@ -149,7 +158,7 @@ public static class ScoringInputAdapter {
                 RetainedEarnings: retainedEarnings,
                 RetainedEarningsEstimated: estimated,
                 PreferredValue: sheet["PreferredStock"],
-                Aoci: sheet[AociKey]));
+                Aoci: sheet[CompanyReport.AociKey]));
         }
         return sheets;
     }
