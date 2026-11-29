@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using InnoAndLogic.Scoring.Rules.Input;
+using InnoAndLogic.Scoring.Rules.Options;
 using tsx_aggregator.models;
 using Xunit;
 using static tsx_aggregator.tests.TestDataFactory;
@@ -39,7 +40,7 @@ public class ScoringInputAdapterGuardTests {
 
     private static CompanyInput Build(CompanyReport report, TsxFinancialGroup group) {
         report.ProcessReports(new List<string>());
-        return ScoringInputAdapter.Build(report, "CAD", group);
+        return ScoringInputAdapter.Build(report, "CAD", group, new AggregationRules());
     }
 
     private static CoreFinancialYear YearOf(CompanyInput input, DateOnly date) {
@@ -208,6 +209,6 @@ public class ScoringInputAdapterGuardTests {
         AddYear(report, Fy2022, equity: 1_000m, intangibles: 600m);
         report.ProcessReports(new List<string>());
 
-        Assert.Null(ScoringInputAdapter.Build(report, "CAD", group: null).TangibleEquityIntangibles);
+        Assert.Null(ScoringInputAdapter.Build(report, "CAD", group: null, new AggregationRules()).TangibleEquityIntangibles);
     }
 }

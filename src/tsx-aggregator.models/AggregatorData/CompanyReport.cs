@@ -3,8 +3,12 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using InnoAndLogic.Scoring.Rules.Adapters;
+using InnoAndLogic.Scoring.Rules.Aggregation;
 using tsx_aggregator.shared;
 using static tsx_aggregator.shared.Constants;
+using CoreErrorCodes = InnoAndLogic.Scoring.Rules.Common.ErrorCodes;
+using FiguresRead = InnoAndLogic.Scoring.Rules.Common.Result<InnoAndLogic.Scoring.Rules.Aggregation.CompanyFigures>;
 
 namespace tsx_aggregator.models;
 
@@ -19,15 +23,13 @@ public class CompanyReport
     private readonly SortedDictionary<DateOnly, RawReportDataMap> _nonAnnualRawBalanceSheets;
 
     private readonly SortedDictionary<DateOnly, CashFlowItem> _annualProcessedCashFlowItems;
-    private readonly Dictionary<DateOnly, EconomicEarningsGuard> _economicEarningsGuards = new();
 
     /// <summary>TMX's accumulated other comprehensive income (Q-16; M-12, M-18).</summary>
     internal const string AociKey = "GainsLossesNotAffectingRetainedEarnings";
 
-    // An opening annual balance sheet counts for ROE only if it is about a year before the closing one (decision 24).
-    // The minimum also says whether an annual cash-flow statement counts as a year (V12).
+    // An annual cash-flow statement counts as a year only this long after the last one that counted (V12), and an off-month
+    // set replaced within it is dropped (V12b). The same 330 days as the shared core's opening-sheet minimum (decision 24).
     private const int MinDaysBetweenAnnualBalanceSheets = 330;
-    private const int MaxDaysBetweenAnnualBalanceSheets = 400;
 
     // Long-term debt, preferring the figure that includes capital leases. One list, so the current figure (check 1)
     // and the balance sheet debt change (the B3 fallback for net debt issuance) can't drift apart.
@@ -85,18 +87,23 @@ public class CompanyReport
     /// The shared scoring core's figures (Shared Scoring LLD 6.8), stored with the processed report from T6; null when the
     /// core rejected the input, and absent in reports stored before.
     /// </summary>
+    [JsonConverter(typeof(CompanyFiguresJson.Converter))]
     public InnoAndLogic.Scoring.Rules.Aggregation.CompanyFigures? ScoringFigures { get; set; }
 
     /// <summary>
-    /// <see cref="ScoringFigures"/> from a stored processed report; null when it has none (stored before T6, or the core
-    /// rejected the input), which the request processor shows as rebuilding.
+    /// <see cref="ScoringFigures"/> from a stored processed report, read by the shared core (<see cref="CompanyFiguresJson"/>);
+    /// null when it has none (stored before T6, or the core rejected the input) or they are another figures version,
+    /// which the request processor shows as rebuilding.
     /// </summary>
     /// <exception cref="JsonException">The report or its figures are not valid JSON of that shape.</exception>
     public static InnoAndLogic.Scoring.Rules.Aggregation.CompanyFigures? ReadScoringFigures(string serializedReport) {
         using var doc = JsonDocument.Parse(serializedReport);
-        return doc.RootElement.TryGetProperty(nameof(ScoringFigures), out JsonElement figures)
-            ? JsonSerializer.Deserialize<InnoAndLogic.Scoring.Rules.Aggregation.CompanyFigures>(figures)
-            : null;
+        if (!doc.RootElement.TryGetProperty(nameof(ScoringFigures), out JsonElement element) || element.ValueKind == JsonValueKind.Null)
+            return null;
+        FiguresRead read = CompanyFiguresJson.Deserialize(element);
+        if (read.IsSuccess)
+            return read.Value;
+        return read.ErrorCode == CoreErrorCodes.UnknownFiguresVersion ? null : throw new JsonException(read.ErrorMessage);
     }
     [JsonIgnore] public string ToShortString => $"{Symbol}/{Name}";
 
@@ -127,7 +134,6 @@ public class CompanyReport
         RemoveAnnualSheetsWithImplausibleEquity(warnings);
         TransformMostRecentFinancialReports(warnings);
         TransformRawFinancialReports(warnings);
-        CalcEconomicEarningsGuards();
         IsProcessed = true;
     }
 
@@ -143,12 +149,6 @@ public class CompanyReport
     /// capex fields after V11 and V7, which the shared core's adapter doesn't use).
     /// </summary>
     internal IReadOnlyDictionary<DateOnly, CashFlowItem> AnnualCashFlowItems => _annualProcessedCashFlowItems;
-
-    /// <summary>
-    /// The years whose economic earnings a V5 guard set (W-14): from the share counts (GSY) or none (NA's takeover). Only
-    /// years with an opening sheet and both share counts; the shared core takes them as overrides.
-    /// </summary>
-    internal IReadOnlyDictionary<DateOnly, EconomicEarningsGuard> EconomicEarningsGuards => _economicEarningsGuards;
 
     /// <summary>The annual income statements as reported, kept after V12b, oldest first.</summary>
     internal IReadOnlyDictionary<DateOnly, RawReportDataMap> AnnualRawIncomeStatements => _annualRawIncomeStatements;
@@ -450,82 +450,21 @@ public class CompanyReport
     }
 
     // V5 data guards, each found in a trace on the dev copy (2026-11-23, "TSX Scoring Model Improvements" 2.5).
-    private const decimal NetIncomeMatchesEps = 0.15M;      // net income to common within 15% of diluted EPS x shares
-    private const decimal NetIncomeMatchesEpsLoosely = 0.25M; // without a cash-flow figure to break the tie
-    private const decimal NetIncomeMatchesCashFlow = 0.50M;
-    private const decimal MinPlausibleShares = 0.5M;         // a share count outside 0.5-2x the current one is wrong (BNS 2024-25)
-    private const decimal MaxPlausibleShares = 2M;
     private const decimal GainsAtMostOfNetIncome = 0.75M;    // above: not a gain on a sale (GWO, IAG, SFC)
 
     /// <summary>
-    /// V5's economic-earnings guards (W-14), for the shared core as overrides: one check per annual balance sheet with an
-    /// income statement and a cash-flow statement that counts (V12), and an opening sheet with equity. A year's opening is
-    /// the latest sheet at least <see cref="MinDaysBetweenAnnualBalanceSheets"/> days earlier, used up to
-    /// <see cref="MaxDaysBetweenAnnualBalanceSheets"/> days.
-    /// </summary>
-    private void CalcEconomicEarningsGuards()
-    {
-        foreach ((DateOnly date, RawReportDataMap sheet) in _annualRawBalanceSheets)
-        {
-            if (!_annualProcessedCashFlowItems.ContainsKey(date)
-                || !_annualRawIncomeStatements.TryGetValue(date, out RawReportDataMap? income)
-                || !_annualRawCashFlowReports.TryGetValue(date, out RawReportDataMap? cash)
-                || OpeningSheet(date) is not DatedSheet opening
-                || opening.Sheet["StockholdersEquity"] is not decimal openingEquity
-                || sheet["StockholdersEquity"] is not decimal closingEquity)
-            {
-                continue;
-            }
-
-            RawReportDataMap? openingIncome = _annualRawIncomeStatements.TryGetValue(opening.Date, out RawReportDataMap? oi) ? oi : null;
-            EconomicEarningsResult result = EconomicEarnings(
-                openingEquity, closingEquity, opening.Sheet, sheet, income, openingIncome, cash, CommonDividendsOf(cash));
-            if (result.Guarded)
-            {
-                decimal aociChange = opening.Sheet[AociKey] is decimal a0 && sheet[AociKey] is decimal a1 ? a1 - a0 : 0;
-                _economicEarningsGuards[date] = new EconomicEarningsGuard(result.Economic, aociChange);
-            }
-        }
-    }
-
-    /// <summary>
-    /// The opening sheet of the year ending <paramref name="date"/>: the latest annual sheet at least
-    /// <see cref="MinDaysBetweenAnnualBalanceSheets"/> days earlier, if it is at most
-    /// <see cref="MaxDaysBetweenAnnualBalanceSheets"/> days earlier; null otherwise.
-    /// </summary>
-    private DatedSheet? OpeningSheet(DateOnly date)
-    {
-        DatedSheet? latest = null;
-        foreach ((DateOnly sheetDate, RawReportDataMap sheet) in _annualRawBalanceSheets)
-        {
-            if (date.DayNumber - sheetDate.DayNumber >= MinDaysBetweenAnnualBalanceSheets)
-                latest = new DatedSheet(sheetDate, sheet);
-        }
-        return latest is DatedSheet found && date.DayNumber - found.Date.DayNumber <= MaxDaysBetweenAnnualBalanceSheets ? found : null;
-    }
-
-    /// <summary>
-    /// Net income to common, when it agrees with diluted EPS x shares; otherwise whichever of the two is closer to the
-    /// cash-flow statement's net income, if close enough (SLF, IAG, POW 2023 are wrong on the income statement, BNS
-    /// 2024-25 on EPS). Null when they can't be reconciled.
+    /// Net income to common (V5), reconciled by the shared core's rule (<see cref="NetIncomeToCommon.Reconcile"/>: EPS x
+    /// shares, then the cash-flow statement's net income; SLF, IAG, POW 2023 are wrong on the income statement, BNS
+    /// 2024-25 on EPS). tsx's inputs: net income to common (else net income), diluted (else basic) EPS x the matching
+    /// share count (none when the count is 0) and the cash-flow statement's net income. Null when they can't be reconciled.
     /// </summary>
     internal static decimal? ReconcileNetIncome(RawReportDataMap income, RawReportDataMap cash)
     {
-        static bool Close(decimal a, decimal b, decimal tolerance) => Math.Abs(a - b) <= tolerance * Math.Max(Math.Abs(a), Math.Abs(b));
-
         if (income.FirstPresent("NetIncomeCommonStockholders", "NetIncome") is not decimal netIncome)
             return null;
-        decimal? cashFlowNetIncome = cash["NetIncomeFromContinuingOperations"];
-        if ((income.FirstPresent("DilutedEPS", "BasicEPS") * income.FirstPresent("DilutedAverageShares", "BasicAverageShares")) is not decimal byEps)
-        {
-            return cashFlowNetIncome is decimal c && c != 0 && !Close(netIncome, c, NetIncomeMatchesCashFlow) ? null : netIncome;
-        }
-        if (Close(netIncome, byEps, NetIncomeMatchesEps))
-            return netIncome;
-        if (cashFlowNetIncome is not decimal cashFlow || cashFlow == 0)
-            return Close(netIncome, byEps, NetIncomeMatchesEpsLoosely) ? netIncome : null;
-        decimal pick = Math.Abs(netIncome - cashFlow) <= Math.Abs(byEps - cashFlow) ? netIncome : byEps;
-        return Close(pick, cashFlow, NetIncomeMatchesCashFlow) ? pick : null;
+        decimal? shares = income.FirstPresent("DilutedAverageShares", "BasicAverageShares");
+        decimal? byEps = shares is decimal count && count != 0 ? income.FirstPresent("DilutedEPS", "BasicEPS") * count : null;
+        return NetIncomeToCommon.Reconcile(netIncome, byEps, cash["NetIncomeFromContinuingOperations"]);
     }
 
     /// <summary>
@@ -541,40 +480,6 @@ public class CompanyReport
     /// <summary>Common dividends paid, as Abs: CommonStockDividendPaid, else all cash dividends; 0 when neither.</summary>
     internal static decimal CommonDividendsOf(RawReportDataMap cash) =>
         Math.Abs(cash.FirstPresent("CommonStockDividendPaid", "CashDividendsPaid") ?? 0);
-
-    /// <summary>
-    /// A year's economic earnings (V5). From the share counts instead when cash was raised
-    /// without new shares (GSY 2023-24); null when many shares were issued without the cash for them, for a takeover (NA 2025).
-    /// </summary>
-    private EconomicEarningsResult EconomicEarnings(
-        decimal openingEquity, decimal closingEquity, RawReportDataMap opening, RawReportDataMap closing,
-        RawReportDataMap income, RawReportDataMap? openingIncome, RawReportDataMap cash, decimal dividends)
-    {
-        decimal openingPreferred = opening["PreferredStock"] ?? 0;
-        decimal closingPreferred = closing["PreferredStock"] ?? 0;
-        // A preferred figure in one of the two years only is a gap in the data, not a redemption
-        (decimal p0, decimal p1) = openingPreferred > 0 && closingPreferred > 0 ? (openingPreferred, closingPreferred) : (0, 0);
-
-        decimal issued = cash["NetCommonStockIssuance"] ?? 0;
-        decimal economic = closingEquity - openingEquity + dividends - issued - (cash["NetPreferredStockIssuance"] ?? 0);
-
-        decimal? shares = income.FirstPresent("DilutedAverageShares", "BasicAverageShares");
-        decimal? openingShares = openingIncome?.FirstPresent("DilutedAverageShares", "BasicAverageShares");
-        bool Plausible(decimal? count) => count is decimal c && CurNumShares > 0 && c / CurNumShares is >= MinPlausibleShares and <= MaxPlausibleShares;
-        if (!Plausible(shares) || !Plausible(openingShares))
-            return new EconomicEarningsResult(economic, Guarded: false);
-
-        decimal s1 = shares!.Value, s0 = openingShares!.Value;
-        bool guarded = false;
-        if (issued > 0.1M * openingEquity && s1 < 1.05M * s0)
-        {
-            economic = ((closingEquity - p1) / s1 - (openingEquity - p0) / s0) * s1 + dividends;
-            guarded = true;
-        }
-        if (s1 > 1.05M * s0 && issued < 0.8M * (s1 - s0) * openingEquity / s0)
-            return new EconomicEarningsResult(null, Guarded: true);
-        return new EconomicEarningsResult(economic, guarded);
-    }
 
     /// <summary>
     /// The data provider leaves RetainedEarnings (with the rest of the equity breakdown) blank on many recent balance

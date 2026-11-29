@@ -26,7 +26,7 @@ public class ScoringInputAdapterCoreTests {
 
     private static CompanyFigures Aggregate(CompanyReport report, string listingCurrency = "CAD") {
         report.ProcessReports(new List<string>());
-        CompanyInput input = ScoringInputAdapter.Build(report, listingCurrency, group: null);
+        CompanyInput input = ScoringInputAdapter.Build(report, listingCurrency, group: null, new AggregationRules());
         Result<CompanyFigures> figures = CoreAggregator.Aggregate(input, new AggregationRules());
         Assert.True(figures.IsSuccess, figures.ErrorMessage);
         return figures.Value!;
@@ -231,7 +231,7 @@ public class ScoringInputAdapterCoreTests {
         report.AddAnnualBalanceSheet(Fy2022, sheet);
         report.ProcessReports(new List<string>());
 
-        CompanyInput input = ScoringInputAdapter.Build(report, "CAD", group: null);
+        CompanyInput input = ScoringInputAdapter.Build(report, "CAD", group: null, new AggregationRules());
 
         Assert.Equal("USD", input.ReportingCurrency);
         Assert.Equal("TST", input.CompanyKey);
@@ -246,7 +246,7 @@ public class ScoringInputAdapterCoreTests {
         AddAnnualSet(report, Fy2022, ownerEarnings: 10m, retainedEarnings: 100m);
         report.ProcessReports(new List<string>());
 
-        Assert.Equal("USD", ScoringInputAdapter.Build(report, "usd", group: null).ReportingCurrency);
+        Assert.Equal("USD", ScoringInputAdapter.Build(report, "usd", group: null, new AggregationRules()).ReportingCurrency);
     }
 
     [Theory]
@@ -257,6 +257,6 @@ public class ScoringInputAdapterCoreTests {
         AddAnnualSet(report, Fy2022, ownerEarnings: 10m, retainedEarnings: 100m);
         report.ProcessReports(new List<string>());
 
-        _ = Assert.Throws<ArgumentException>(() => ScoringInputAdapter.Build(report, listingCurrency, group: null));
+        _ = Assert.Throws<ArgumentException>(() => ScoringInputAdapter.Build(report, listingCurrency, group: null, new AggregationRules()));
     }
 }

@@ -27,7 +27,7 @@ public class ScoringInputAdapterFinancialTests {
 
     private static CompanyInput Build(CompanyReport report, TsxFinancialGroup? group) {
         report.ProcessReports(new List<string>());
-        return ScoringInputAdapter.Build(report, "CAD", group);
+        return ScoringInputAdapter.Build(report, "CAD", group, new AggregationRules());
     }
 
     /// <summary>A full annual set of a financial company, with net income to common agreeing with EPS × shares.</summary>

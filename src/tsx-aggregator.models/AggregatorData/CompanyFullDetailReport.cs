@@ -64,6 +64,7 @@ public class CompanyFullDetailReport {
 
     private readonly ScoreResult? _score;
     private readonly CompanyFigures? _figures;
+    private readonly RoeConsistencyWindow? _roeWindow;
 
     /// <param name="score">The core's score; set exactly when <paramref name="scoringState"/> is Scored.</param>
     /// <param name="scoring">Check 16's settings and the max price's target, shown with the score.</param>
@@ -94,6 +95,9 @@ public class CompanyFullDetailReport {
         RoeConsistencyWindowYears = scoring.RoeConsistencyWindowYears;
         RoeConsistencyMinUsableYears = scoring.RoeConsistencyMinUsableYears;
         MaxPriceTargetReturnPct = scoring.MaxPriceTargetReturnPct;
+        _roeWindow = score?.Scorecard == Scorecard.Ordinary && _figures is not null
+            ? RoeConsistency.Window(_figures.RoeOwnerEarnings.Years.Count, scoring.ToEvaluationRules())
+            : null;
         FinancialScorecard = score is not null && score.Scorecard != Scorecard.Ordinary ? new FinancialScorecard(score) : null;
 
         var checks = new CheckResult[NumChecks];
@@ -251,22 +255,15 @@ public class CompanyFullDetailReport {
 
     /// <summary>
     /// How many usable years check 16 looks at: the last <see cref="RoeConsistencyWindowYears"/>, or all of them when there
-    /// are fewer; null when there are fewer than <see cref="RoeConsistencyMinUsableYears"/> or not an ordinary score.
+    /// are fewer (the core's <see cref="RoeConsistency.Window"/>); null when there are fewer than
+    /// <see cref="RoeConsistencyMinUsableYears"/> or not an ordinary score.
     /// </summary>
-    public int? RoeOwnerEarningsYearsConsidered =>
-        OrdinaryScore is not null && _figures is not null
-            && Math.Min(_figures.RoeOwnerEarnings.Years.Count, RoeConsistencyWindowYears) is int considered
-            && considered >= RoeConsistencyMinUsableYears
-                ? considered
-                : null;
+    public int? RoeOwnerEarningsYearsConsidered => _roeWindow is { Available: true } window ? window.ConsideredYears : null;
     /// <summary>How many of the years considered had ROE (OE) of 10% or more: check 16's figure.</summary>
     public int? RoeOwnerEarningsYearsAbove10 =>
         RoeOwnerEarningsYearsConsidered is not null && OrdinaryScore!.Checks[ConsistencyCheck - 1].Figure is decimal passing ? (int)passing : null;
     /// <summary>How many of the years considered must pass: N of the full window, or the same misses (M - N) over fewer, at least 1.</summary>
-    public int? RoeOwnerEarningsYearsRequired =>
-        RoeOwnerEarningsYearsConsidered is int considered
-            ? Math.Max(1, considered - (RoeConsistencyWindowYears - RoeConsistencyMinYears))
-            : null;
+    public int? RoeOwnerEarningsYearsRequired => _roeWindow is { Available: true } window ? window.RequiredYears : null;
     /// <summary>Check 16: ROE (OE) of 10% or more in at least N of the last M years, scaled to fewer usable years (C16).</summary>
     public CheckResult DoesPassCheck_ROE_FromOwnerEarnings_Consistent => OrdinaryCheck(16);
 

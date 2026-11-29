@@ -154,6 +154,28 @@ public class ScoringMarketTests {
     public void ReadScoringFigures_WhenTheFiguresAreNotAnObject_Throws() =>
         Assert.ThrowsAny<JsonException>(() => CompanyReport.ReadScoringFigures("{\"ScoringFigures\":5}"));
 
+    [Fact]
+    public void ReadScoringFigures_WhenTheFiguresAreAnotherVersion_GivesNull() {
+        var report = new CompanyReport("NMR", "Northern Maple", "TSX", 100) {
+            ScoringFigures = new CompanyFigures { Version = CompanyFigures.CurrentVersion + 1, ReportingCurrency = "CAD", LatestBalanceSheetDate = Today },
+        };
+
+        Assert.Null(CompanyReport.ReadScoringFigures(JsonSerializer.Serialize(report)));
+    }
+
+    [Fact]
+    public void Serialize_WhenTheReportUsesOtherOptions_WritesTheFiguresInTheCoresFixedForm() {
+        var report = new CompanyReport("NMR", "Northern Maple", "TSX", 100) {
+            ScoringFigures = new CompanyFigures { ReportingCurrency = "USD", Equity = 12.5m, LatestBalanceSheetDate = Today },
+        };
+
+        string json = JsonSerializer.Serialize(report, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+
+        using JsonDocument doc = JsonDocument.Parse(json);
+        Assert.Equal(CompanyFiguresJson.Serialize(report.ScoringFigures), doc.RootElement.GetProperty("scoringFigures").GetRawText());
+        Assert.Equal(12.5m, CompanyReport.ReadScoringFigures(JsonSerializer.Serialize(report))!.Equity);
+    }
+
     [Theory]
     [InlineData("ABC", "CAD")]
     [InlineData("FFH.U", "USD")]

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using InnoAndLogic.Scoring.Rules.Adapters;
 using InnoAndLogic.Scoring.Rules.Aggregation;
 using InnoAndLogic.Scoring.Rules.Common;
 using InnoAndLogic.Scoring.Rules.Input;
@@ -25,27 +26,33 @@ public static class ScoringInputAdapter {
     /// <paramref name="listingCurrency"/> (raw reports stored before X1 have none, and tsx converted nothing for them).
     /// <paramref name="group"/> is tsx's group map (<see cref="FinancialGroups.Of"/>), null for the ordinary scorecard
     /// (brokers and asset managers stay ordinary, Q-26). A bank's or lender's AOCI change is left out of its economic
-    /// earnings (Q-16 (a), as M-18 measured).
+    /// earnings (Q-16 (a), as M-18 measured). <paramref name="rules"/> are the ones the input will be aggregated with:
+    /// the guards find a year's opening sheet by their day limits, as the core does.
     /// </summary>
     /// <exception cref="InvalidOperationException">The report wasn't processed.</exception>
-    public static CompanyInput Build(CompanyReport report, string listingCurrency, FinancialGroup? group) {
+    public static CompanyInput Build(CompanyReport report, string listingCurrency, FinancialGroup? group, AggregationRules rules) {
         RequireProcessed(report);
         ArgumentException.ThrowIfNullOrWhiteSpace(listingCurrency);
+        ArgumentNullException.ThrowIfNull(rules);
         string currency = (string.IsNullOrWhiteSpace(report.ReportingCurrency) ? listingCurrency : report.ReportingCurrency).Trim().ToUpperInvariant();
         CoreFinancialGroup coreGroup = ToCoreGroup(group);
         IReadOnlyList<AnnualYear> years = Years(report);
+        IReadOnlyList<BalanceSheet> annualSheets = AnnualBalanceSheets(report);
         RawReportDataMap? newestAnnualSheet = NewestAnnualSheet(report);
         bool financial = coreGroup != CoreFinancialGroup.None;
+        bool excludeAoci = coreGroup is CoreFinancialGroup.Bank or CoreFinancialGroup.Lender;
         return new CompanyInput(
             CompanyKey: report.Symbol,
             ReportingCurrency: currency,
             Group: coreGroup,
-            ExcludeAociFromEconomicEarnings: coreGroup is CoreFinancialGroup.Bank or CoreFinancialGroup.Lender,
+            ExcludeAociFromEconomicEarnings: excludeAoci,
             Years: years,
-            AnnualBalanceSheets: AnnualBalanceSheets(report),
+            AnnualBalanceSheets: annualSheets,
             LatestBalanceSheet: LatestBalanceSheet(report),
             NewestReportDate: NewestReportDate(report),
-            FinancialYears: financial ? FinancialYears(report, years, coreGroup) : Array.Empty<CoreFinancialYear>(),
+            FinancialYears: financial
+                ? FinancialYears(report, years, new GuardSheets(annualSheets, excludeAoci, rules), coreGroup)
+                : Array.Empty<CoreFinancialYear>(),
             LatestAnnualTotalAssets: financial ? newestAnnualSheet?["TotalAssets"] : null,
             LatestAnnualSeparateAccountAssets: financial ? newestAnnualSheet?["SeparateAccountAssets"] : null,
             TangibleEquityIntangibles: financial ? TangibleEquityIntangibles(report) : null);
@@ -58,7 +65,7 @@ public static class ScoringInputAdapter {
     /// </summary>
     /// <exception cref="InvalidOperationException">The report wasn't processed.</exception>
     public static Result<CompanyFigures> BuildFigures(CompanyReport report, string instrumentSymbol, string? sector, string? industry, AggregationRules rules) {
-        CompanyInput input = Build(report, ScoringMarket.ListingCurrency(instrumentSymbol), FinancialGroups.Of(instrumentSymbol, sector, industry));
+        CompanyInput input = Build(report, ScoringMarket.ListingCurrency(instrumentSymbol), FinancialGroups.Of(instrumentSymbol, sector, industry), rules);
         return CoreAggregator.Aggregate(input, rules);
     }
 
@@ -76,30 +83,65 @@ public static class ScoringInputAdapter {
     /// One financial year per annual year, newest first (T5a): net income to common reconciled as V5 does (null without
     /// an income statement or when it can't be reconciled), common dividends as Abs, sale gains under V5's guard, and
     /// an insurer's 2022 economic earnings marked unusable (IFRS 17 reset its equity). A year whose economic earnings a
-    /// V5 guard set carries them as the W-14 override (T5b), for a bank or lender without the AOCI change, as M-18 measured.
+    /// V5 guard set carries them as the W-14 override (T5b; <see cref="Guard"/>).
     /// </summary>
-    private static List<CoreFinancialYear> FinancialYears(CompanyReport report, IReadOnlyList<AnnualYear> years, CoreFinancialGroup group) {
+    private static List<CoreFinancialYear> FinancialYears(CompanyReport report, IReadOnlyList<AnnualYear> years, GuardSheets guardSheets, CoreFinancialGroup group) {
         List<CoreFinancialYear> financialYears = new(years.Count);
         foreach (AnnualYear year in years) {
             RawReportDataMap cash = report.AnnualRawCashFlowReports[year.YearEnd];
             decimal? netIncome = report.AnnualRawIncomeStatements.TryGetValue(year.YearEnd, out RawReportDataMap? income)
                 ? CompanyReport.ReconcileNetIncome(income, cash)
                 : null;
-            bool guarded = report.EconomicEarningsGuards.TryGetValue(year.YearEnd, out EconomicEarningsGuard? guard);
-            decimal? economicOverride = guarded && group is CoreFinancialGroup.Bank or CoreFinancialGroup.Lender
-                ? guard!.Economic - guard.AociChange
-                : guard?.Economic;
+            EconomicEarningsGuardResult guard = income is null ? EconomicEarningsGuardResult.NotApplied : Guard(report, year.YearEnd, income, cash, guardSheets);
             financialYears.Add(new CoreFinancialYear(
                 YearEnd: year.YearEnd,
                 NetIncomeToCommon: netIncome,
                 CommonDividends: CompanyReport.CommonDividendsOf(cash),
                 SaleGains: CompanyReport.SaleGainsOf(cash, netIncome),
                 EconomicEarningsUsable: !(group == CoreFinancialGroup.Insurer && year.YearEnd.Year == Ifrs17ResetYear),
-                HasEconomicEarningsOverride: guarded,
-                EconomicEarningsOverride: economicOverride));
+                HasEconomicEarningsOverride: guard.Applied,
+                EconomicEarningsOverride: guard.Value));
         }
         return financialYears;
     }
+
+    /// <summary>
+    /// V5's economic-earnings guard for the year ending <paramref name="yearEnd"/>, by the shared core's rule
+    /// (<see cref="EconomicEarningsGuards.Evaluate"/>, W-14): with its own annual sheet and the core's opening sheet
+    /// (<see cref="OpeningSheets.FindIndex"/>), the two years' income-statement average shares (diluted, else basic)
+    /// against the current share count, the cash-flow statement's common issuance and common dividends. Cash raised
+    /// without new shares (GSY 2023-24) gives economic earnings from the share counts; a takeover (NA 2025), none.
+    /// </summary>
+    private static EconomicEarningsGuardResult Guard(CompanyReport report, DateOnly yearEnd, RawReportDataMap income, RawReportDataMap cash, GuardSheets guardSheets) {
+        IReadOnlyList<BalanceSheet> sheets = guardSheets.AnnualSheetsNewestFirst;
+        int openingIndex = OpeningSheets.FindIndex(yearEnd, sheets, guardSheets.Rules);
+        BalanceSheet? closing = null;
+        foreach (BalanceSheet sheet in sheets) {
+            if (sheet.ReportDate == yearEnd) {
+                closing = sheet;
+                break;
+            }
+        }
+        if (closing is null || openingIndex < 0)
+            return EconomicEarningsGuardResult.NotApplied;
+
+        BalanceSheet opening = sheets[openingIndex];
+        decimal? openingShares = report.AnnualRawIncomeStatements.TryGetValue(opening.ReportDate, out RawReportDataMap? openingIncome)
+            ? AverageSharesOf(openingIncome)
+            : null;
+        return EconomicEarningsGuards.Evaluate(new EconomicEarningsGuardInput(
+            Opening: opening,
+            Closing: closing,
+            OpeningShares: openingShares,
+            ClosingShares: AverageSharesOf(income),
+            ReferenceShares: report.CurNumShares,
+            NetCommonIssuance: cash["NetCommonStockIssuance"] ?? 0m,
+            CommonDividends: CompanyReport.CommonDividendsOf(cash),
+            ExcludeAoci: guardSheets.ExcludeAoci));
+    }
+
+    /// <summary>The year's average share count from its income statement: diluted, else basic; null when neither.</summary>
+    private static decimal? AverageSharesOf(RawReportDataMap income) => income.FirstPresent("DilutedAverageShares", "BasicAverageShares");
 
     /// <summary>
     /// FI-6's guard (T5b): intangibles over half of the current equity are the provider's mistake (GWO, FFH), so tangible
@@ -245,3 +287,9 @@ public static class ScoringInputAdapter {
 /// <param name="Date">The sheet's date.</param>
 /// <param name="RetainedEarnings">Its reported retained earnings.</param>
 internal sealed record RetainedEarningsAnchor(DateOnly Date, decimal RetainedEarnings);
+
+/// <summary>What every year's economic-earnings guard reads besides its own statements.</summary>
+/// <param name="AnnualSheetsNewestFirst">The annual balance sheets passed to the core, newest first.</param>
+/// <param name="ExcludeAoci">True for a bank or lender: the AOCI change comes out of a guarded year's economic earnings (Q-16, Q-30).</param>
+/// <param name="Rules">The aggregation rules, for the opening sheet's day limits.</param>
+internal sealed record GuardSheets(IReadOnlyList<BalanceSheet> AnnualSheetsNewestFirst, bool ExcludeAoci, AggregationRules Rules);
