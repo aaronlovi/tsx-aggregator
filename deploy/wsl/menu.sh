@@ -194,6 +194,65 @@ check_rebuild() {
     fi
 }
 
+# psql in the database container: $1 = database, $2 = SQL; unaligned, tuples only.
+db_query() {
+    docker exec tsx-postgres psql -U postgres -d "$1" -Atc "$2"
+}
+
+# One line of counts for database $1, to set a restored copy beside live. fx_rates is counted on its own: a dump
+# from before the shared scoring core has no scoring_shared schema.
+db_counts() {
+    local fx
+    fx=$(db_query "$1" "select count(*) from scoring_shared.fx_rates" 2>/dev/null) || fx="none"
+    printf '%s, fx_rates %s\n' "$(db_query "$1" "select 'instruments ' || (select count(*) from instruments where obsoleted_date is null)
+        || ', processed reports ' || (select count(*) from processed_instrument_reports where obsoleted_date is null)
+        || ', raw reports ' || (select count(*) from instrument_reports where is_current)")" "$fx"
+}
+
+# Runbook 5 step 3 and runbook 4: restores a backup (menu 15's) into a scratch database, sets its counts and
+# processed snapshot beside live's, then drops it, also after Ctrl+C or a failed restore. Live is "postgres",
+# the database menu 15 backs up.
+check_restore() {
+    local live=postgres copy=restore_check dump work status=0
+    list_files "$backups" 'tsx-*.dump' || return 1
+    dump=$(choose_file 1 "Backup to check:" "$backups") || return 1
+    if [ "$(db_query postgres "select 1 from pg_database where datname = '$copy'")" = 1 ]; then
+        confirm "A database $copy is left from an earlier check. Drop it and go on?" || return 1
+        db_query postgres "drop database $copy with (force)" >/dev/null || return 1
+    fi
+    db_query postgres "create database $copy" >/dev/null || return 1
+
+    echo "== restoring $(basename "$dump") into $copy"
+    if docker exec -i tsx-postgres pg_restore -U postgres -d "$copy" --no-owner <"$dump"; then
+        echo "Restored."
+    else
+        status=1
+        echo "pg_restore reported errors (above); the counts below show what got in."
+    fi
+    echo
+    echo "live: $(db_counts "$live")"
+    echo "copy: $(db_counts "$copy")"
+
+    # Both snapshots go to a scratch folder, not snapshots/, so they never become a rebuild check's baseline
+    work=$(mktemp -d)
+    echo
+    if tsx_ops snapshot --source processed --database "$copy" --out "$work/copy.csv" >/dev/null 2>"$work/copy.log" \
+        && tsx_ops snapshot --source processed --database "$live" --out "$work/live.csv" >/dev/null 2>"$work/live.log"; then
+        echo "live snapshot: $(grep -o 'Wrote .*' "$work/live.log")"
+        echo "copy snapshot: $(grep -o 'Wrote .*' "$work/copy.log")"
+        echo "rows different from live: $(diff <(sort "$work/live.csv") <(sort "$work/copy.csv") | grep -c '^<')" \
+            "(0 = the same; live moves about 15 companies an hour)"
+    else
+        status=1
+        cat "$work/copy.log" "$work/live.log" 2>/dev/null | grep -v '^   at ' | head -8
+        echo "A snapshot failed (above)."
+    fi
+
+    db_query postgres "drop database if exists $copy with (force)" >/dev/null && echo "Dropped $copy."
+    [ "$status" -eq 0 ] && echo "Rollback point: $dump"
+    return "$status"
+}
+
 address() {
     ip -4 -o addr show scope global 2>/dev/null | awk '{print $4}' | cut -d/ -f1 | grep -v '^172\.' | head -1
 }
@@ -229,6 +288,7 @@ while :; do
   Maintenance
   15  Back up the database
   16  Start-up check (after a reboot)
+  22  Check a backup restores (into a scratch database, then dropped)
 
   Priority companies (scraped next; the read-only site cannot change them)
   17  Show the priority queue
@@ -278,6 +338,7 @@ EOF
         19) confirm "Empty the priority queue?" && tsx_ops priority clear --execute; pause_for_enter ;;
         20) check_rebuild; pause_for_enter ;;
         21) compare_snapshots; pause_for_enter ;;
+        22) check_restore; pause_for_enter ;;
         q|Q) exit 0 ;;
         *) echo "Unknown choice: $choice" ;;
     esac
