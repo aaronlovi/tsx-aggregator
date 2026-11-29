@@ -10,7 +10,7 @@ internal sealed class GetNextInstrumentEventStmt : QueryDbStmtBase {
     // (B14, decision 25). Listing and delisting events have nothing to aggregate and are returned regardless, with a
     // price and share count of 0 when there is no price row.
     private const string sql = "SELECT ie.instrument_id, ie.event_date, ie.event_type, ie.is_processed,"
-        + " i.instrument_symbol, i.instrument_name, i.exchange,"
+        + " i.instrument_symbol, i.instrument_name, i.exchange, i.sector, i.industry,"
         + " COALESCE(ip.price_per_share, 0) AS price_per_share, COALESCE(ip.num_shares, 0) AS num_shares"
         + " FROM instrument_events ie"
         + " JOIN instruments i on ie.instrument_id = i.instrument_id"
@@ -29,6 +29,8 @@ internal sealed class GetNextInstrumentEventStmt : QueryDbStmtBase {
     private static int _exchangeIndex = -1;
     private static int _pricePerShareIndex = -1;
     private static int _numSharesIndex = -1;
+    private static int _sectorIndex = -1;
+    private static int _industryIndex = -1;
 
     public InstrumentEventExDto? InstrumentEventDto { get; private set; }
 
@@ -51,6 +53,8 @@ internal sealed class GetNextInstrumentEventStmt : QueryDbStmtBase {
             _exchangeIndex = reader.GetOrdinal("exchange");
             _pricePerShareIndex = reader.GetOrdinal("price_per_share");
             _numSharesIndex = reader.GetOrdinal("num_shares");
+            _sectorIndex = reader.GetOrdinal("sector");
+            _industryIndex = reader.GetOrdinal("industry");
         }
     }
 
@@ -65,7 +69,9 @@ internal sealed class GetNextInstrumentEventStmt : QueryDbStmtBase {
             reader.GetString(_instrumentNameIndex),     // InstrumentName
             reader.GetString(_exchangeIndex),           // Exchange
             reader.GetDecimal(_pricePerShareIndex),     // Price per share
-            reader.GetInt64(_numSharesIndex));          // Num shares
+            reader.GetInt64(_numSharesIndex),           // Num shares
+            reader.IsDBNull(_sectorIndex) ? null : reader.GetString(_sectorIndex),       // TMX sector (V5)
+            reader.IsDBNull(_industryIndex) ? null : reader.GetString(_industryIndex));  // TMX industry (V5)
         return false;
     }
 }

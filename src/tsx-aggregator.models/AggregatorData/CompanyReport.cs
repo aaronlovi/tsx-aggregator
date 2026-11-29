@@ -140,6 +140,11 @@ public class CompanyReport
     /// behind check 16 (C16, decision 28).
     /// </summary>
     public IReadOnlyList<AnnualReturnOnEquity> RoeOwnerEarningsByYear { get; private set; } = [];
+    /// <summary>
+    /// The shared scoring core's figures (Shared Scoring LLD 6.8), stored with the processed report from T6; null when the
+    /// core rejected the input, and absent in reports stored before. Until T11 the old fields stay beside them.
+    /// </summary>
+    public InnoAndLogic.Scoring.Rules.Aggregation.CompanyFigures? ScoringFigures { get; set; }
     /// <summary>The inputs of the financial scorecard (V5); null without annual balance sheets.</summary>
     public FinancialInputs? Financial { get; private set; }
     [JsonIgnore] public string ToShortString => $"{Symbol}/{Name}";

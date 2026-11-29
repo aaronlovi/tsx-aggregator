@@ -62,6 +62,22 @@ public sealed class NextInstrumentEventSqlTests(PostgresTestDatabase db) : IClas
         evt.NumShares.Should().Be(40_000_000);
     }
 
+    [PostgresTheory]
+    [InlineData("Finance", "Banking")]
+    [InlineData(null, null)]
+    public async Task GetNextInstrumentEvent_WhenTheInstrumentHasASector_ReturnsItsSectorAndIndustry(string? sector, string? industry) {
+        // The Aggregator needs them for the shared core's group, which is stored with the figures (T6a).
+        await SqlTestRows.ClearAll(db);
+        await SqlTestRows.AddInstrument(db, 1, "AAA", sector: sector, industry: industry);
+        await SqlTestRows.AddPrice(db, 1, 12.5m, 1_000_000);
+        await SqlTestRows.AddEvent(db, 1, T0, CompanyEventTypes.RawDataChanged);
+
+        InstrumentEventExDto evt = (await Next())!;
+
+        Assert.Equal(sector, evt.Sector);
+        Assert.Equal(industry, evt.Industry);
+    }
+
     [PostgresFact]
     public async Task RawDataChanged_WithoutPriceRow_IsSkipped() {
         await SqlTestRows.ClearAll(db);

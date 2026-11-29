@@ -5,6 +5,8 @@ using System.Threading;
 using System.Threading.Channels;
 using System.Threading.Tasks;
 using dbm_persistence;
+using InnoAndLogic.Scoring.Rules.Aggregation;
+using InnoAndLogic.Scoring.Rules.Options;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -32,6 +34,9 @@ public class Aggregator : BackgroundService, INamedService, IPausableService, IE
     private readonly IDbmService _dbm;
     private readonly Channel<AggregatorInputBase> _inputChannel;
     private readonly AggregatorFsm _stateFsm;
+
+    /// <summary>The shared core's aggregation rules: its defaults (a 5-year window, LLD 5).</summary>
+    private static readonly AggregationRules ScoringRules = new();
 
     public Aggregator(IServiceProvider svp) {
         _reqId = 0;
@@ -242,6 +247,15 @@ public class Aggregator : BackgroundService, INamedService, IPausableService, IE
             _ = companyReportBuilder.AddRawReport(rpt);
 
         CompanyReport companyReport = companyReportBuilder.Build();
+
+        // The shared core's figures beside the old fields (T6a); a rejected input is stored without them.
+        InnoAndLogic.Scoring.Rules.Common.Result<CompanyFigures> figures = ScoringInputAdapter.BuildFigures(
+            companyReport, instrumentEvt.InstrumentSymbol, instrumentEvt.Sector, instrumentEvt.Industry, ScoringRules);
+        if (figures.IsSuccess)
+            companyReport.ScoringFigures = figures.Value;
+        else
+            _logger.LogWarning("ProcessCompanyDataChangedEvent - the scoring core rejected {Symbol}: {ErrorCode} {Error}",
+                instrumentEvt.InstrumentSymbol, figures.ErrorCode, figures.ErrorMessage);
 
         string serializedReport = JsonSerializer.Serialize(companyReport);
         var processedReportDto = new ProcessedInstrumentReportDto(instrumentEvt.InstrumentId, serializedReport, DateTimeOffset.UtcNow, null);

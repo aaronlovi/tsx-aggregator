@@ -17,7 +17,9 @@ public record InstrumentEventExDto(
     string InstrumentName,
     string Exchange,
     decimal PricePerShare,
-    long NumShares) {
+    long NumShares,
+    string? Sector = null,
+    string? Industry = null) {
     public long InstrumentId => InstrumentEvent.InstrumentId;
     public DateTimeOffset EventDate => InstrumentEvent.EventDate;
     public int EventType => InstrumentEvent.EventType;

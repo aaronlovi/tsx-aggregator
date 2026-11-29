@@ -1,6 +1,10 @@
 using System;
 using System.Collections.Generic;
+using InnoAndLogic.Scoring.Rules.Aggregation;
+using InnoAndLogic.Scoring.Rules.Common;
 using InnoAndLogic.Scoring.Rules.Input;
+using InnoAndLogic.Scoring.Rules.Options;
+using CoreAggregator = InnoAndLogic.Scoring.Rules.Aggregation.Aggregator;
 using CoreFinancialGroup = InnoAndLogic.Scoring.Rules.Common.FinancialGroup;
 using CoreFinancialYear = InnoAndLogic.Scoring.Rules.Input.FinancialYear;
 
@@ -45,6 +49,17 @@ public static class ScoringInputAdapter {
             LatestAnnualTotalAssets: financial ? newestAnnualSheet?["TotalAssets"] : null,
             LatestAnnualSeparateAccountAssets: financial ? newestAnnualSheet?["SeparateAccountAssets"] : null,
             TangibleEquityIntangibles: financial ? TangibleEquityIntangibles(report) : null);
+    }
+
+    /// <summary>
+    /// The core's figures for an instrument (T6a): its group from TMX's sector and industry (<see cref="FinancialGroups.Of"/>),
+    /// its listing currency as the fallback reporting currency, then the core's Aggregate with <paramref name="rules"/>.
+    /// A failure (InvalidInput) is the core's, for the caller to log and count (LLD 4.6).
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The report wasn't processed.</exception>
+    public static Result<CompanyFigures> BuildFigures(CompanyReport report, string instrumentSymbol, string? sector, string? industry, AggregationRules rules) {
+        CompanyInput input = Build(report, ProcessedReportFields.ListingCurrency(instrumentSymbol), FinancialGroups.Of(instrumentSymbol, sector, industry));
+        return CoreAggregator.Aggregate(input, rules);
     }
 
     /// <summary>tsx's group (V5) as the core's; null is the ordinary scorecard.</summary>
