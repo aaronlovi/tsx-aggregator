@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
 using System.Text;
@@ -12,6 +13,16 @@ namespace tsx_ops.Events;
 
 /// <summary>Unprocessed instrument events of one type: how many the Aggregator can pick up, and how many it can't.</summary>
 internal sealed record EventQueueRow(int EventType, long Pending, long Stuck, DateTimeOffset? OldestPending);
+
+/// <summary>One read of the queue during a wait that found events still pending.</summary>
+/// <param name="Pending">Events the Aggregator will still pick up, all types together.</param>
+/// <param name="Stuck">Events it won't pick up (they don't hold the wait), all types together.</param>
+internal sealed record EventQueueProgress(long Pending, long Stuck);
+
+/// <summary>How a wait for the queue ended.</summary>
+/// <param name="Drained">True when nothing was pending at the last read; false when the timeout passed first.</param>
+/// <param name="Rows">The last read of the queue, by event type.</param>
+internal sealed record EventQueueWaitResult(bool Drained, List<EventQueueRow> Rows);
 
 /// <summary>The Aggregator's event queue, as <c>tsx-ops events</c> shows it.</summary>
 internal static class EventQueue {
@@ -47,6 +58,31 @@ internal static class EventQueue {
                 reader.IsDBNull(3) ? null : new DateTimeOffset(reader.GetDateTime(3).ToUniversalTime(), TimeSpan.Zero)));
         }
         return rows;
+    }
+
+    /// <summary>
+    /// Reads the queue with <paramref name="load"/> every <paramref name="interval"/> until nothing is pending (stuck
+    /// events never drain, so they don't count), or until <paramref name="timeout"/> has passed at a read.
+    /// <paramref name="onPending"/> is told about each read that still found pending events.
+    /// </summary>
+    public static async Task<EventQueueWaitResult> WaitUntilDrainedAsync(
+        Func<CancellationToken, Task<List<EventQueueRow>>> load, TimeSpan interval, TimeSpan timeout,
+        Action<EventQueueProgress> onPending, CancellationToken ct) {
+        long start = Stopwatch.GetTimestamp();
+        while (true) {
+            List<EventQueueRow> rows = await load(ct);
+            long pending = 0, stuck = 0;
+            foreach (EventQueueRow row in rows) {
+                pending += row.Pending;
+                stuck += row.Stuck;
+            }
+            if (pending == 0)
+                return new EventQueueWaitResult(Drained: true, rows);
+            if (Stopwatch.GetElapsedTime(start) >= timeout)
+                return new EventQueueWaitResult(Drained: false, rows);
+            onPending(new EventQueueProgress(pending, stuck));
+            await Task.Delay(interval, ct);
+        }
     }
 
     public static string Format(IReadOnlyList<EventQueueRow> rows) {
