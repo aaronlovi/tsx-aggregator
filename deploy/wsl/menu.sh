@@ -253,6 +253,20 @@ check_restore() {
     return "$status"
 }
 
+# The top-score alert's switch as the running tsx-aggregator has it (from RUN_TOP_SCORE_ALERT_SERVICE in local.env).
+alert_state() {
+    local value
+    value=$(docker exec tsx-aggregator printenv HostedServices__RunTopScoreAlertService 2>/dev/null) || {
+        echo "top-score alert: unknown (tsx-aggregator is not running)"
+        return
+    }
+    if [ "${value,,}" = "false" ]; then  # .NET reads the flag ignoring case
+        echo "top-score alert: OFF (RUN_TOP_SCORE_ALERT_SERVICE=false in docker-scripts/local.env; remove the line, then 5)"
+    else
+        echo "top-score alert: on"
+    fi
+}
+
 address() {
     ip -4 -o addr show scope global 2>/dev/null | awk '{print $4}' | cut -d/ -f1 | grep -v '^172\.' | head -1
 }
@@ -300,7 +314,7 @@ EOF
     read -rp "Choice: " choice
     echo
     case "$choice" in
-        1) bash "$stack" status; pause_for_enter ;;
+        1) bash "$stack" status; echo; alert_state; pause_for_enter ;;
         2) svc=$(choose_service); bash "$stack" logs "$svc" ;;
         3) recent_lines ' (ERR|FTL)\]' 24h || echo "No errors."; pause_for_enter ;;
         4) recent_lines 'new quotes|old quotes|Not time to fetch' 24h || echo "Nothing in the last 24 hours."; pause_for_enter ;;
