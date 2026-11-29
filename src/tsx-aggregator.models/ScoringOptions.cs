@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using InnoAndLogic.Scoring.Rules.Options;
 
 namespace tsx_aggregator.models;
 
@@ -65,6 +66,18 @@ public class ScoringOptions {
         "AUD" => CadPerAud,
         "EUR" => CadPerEur,
         _ => null,
+    };
+
+    /// <summary>
+    /// The shared core's evaluation rules (Shared Scoring LLD 5): check 16's settings, the max price's target and the stale
+    /// limit from these settings; the book value floor, the FX lag and F-7's yield keep the core's defaults.
+    /// </summary>
+    public EvaluationRules ToEvaluationRules() => new() {
+        RoeConsistencyMinYears = RoeConsistencyMinYears,
+        RoeConsistencyWindowYears = RoeConsistencyWindowYears,
+        RoeConsistencyMinUsableYears = RoeConsistencyMinUsableYears,
+        MaxPriceTargetReturnPct = MaxPriceTargetReturnPct,
+        StaleReportMonths = StaleReportMonths,
     };
 
     /// <returns>An error message, or null when the settings are valid.</returns>

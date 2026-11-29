@@ -96,6 +96,184 @@ message GetStocksDataReplyItem {
     repeated FinancialYear financial_years = 41;  // oldest first
     DecimalValue financial_equity_to_assets_pct = 42;  // unset: not known
     DecimalValue financial_tangible_common_equity = 43;
+    // The shared scoring core's verdict (Shared Scoring LLD 14.1, T7): Evaluate run in tsx-aggregator with the price,
+    // the month-end FX rates and the reporting-currency override. score is set only when scoring_state is SCORED.
+    ScoringState scoring_state = 44;
+    ScoreResultMsg score = 45;
+}
+
+// How far the shared core scored a company.
+enum ScoringState {
+    // From a server before T7: no score sent.
+    SCORING_STATE_UNSPECIFIED = 0;
+    // Evaluated: score is set.
+    SCORING_STATE_SCORED = 1;
+    // The stored figures are missing or of a version this server can't read: shown as rebuilding (all N/A) until the
+    // requeue replaces them (LLD 8).
+    SCORING_STATE_REBUILDING = 2;
+    // The core refused the market input or the rules; logged by tsx-aggregator, shown without a score.
+    SCORING_STATE_FAILED = 3;
+}
+
+// The messages below mirror the shared core's records (InnoAndLogic.Scoring.Rules, LLD 6.8 and 7.5) field by field;
+// ScoreResultMessages maps both ways. Dates are yyyy-MM-dd, an empty string for a null date. A DecimalValue left unset
+// is a null figure; DecimalValue keeps 9 decimal places.
+
+// ScoreResult.
+message ScoreResultMsg {
+    ScorecardMsg scorecard = 1;
+    repeated CheckResultMsg checks = 2;  // 16, numbered 1..16
+    int32 score = 3;
+    int32 computable_checks = 4;
+    int32 not_available_checks = 5;
+    DecimalValue market_cap = 6;  // in the price currency
+    DecimalValue debt_to_equity = 7;
+    DecimalValue price_to_book = 8;
+    DecimalValue debt_to_book = 9;
+    DecimalValue estimated_return_cash_flow = 10;  // percent
+    DecimalValue estimated_return_owner_earnings = 11;  // percent
+    DecimalValue max_price = 12;  // per share, in the price currency
+    DecimalValue percentage_upside = 13;
+    bool is_stale = 14;
+    bool fx_missing = 15;
+    FxConversionMsg reporting_to_price_used = 16;  // unset: same currency, or no rate
+    FxConversionMsg usd_to_price_used = 17;  // unset: a USD price, or no rate
+    CompanyFiguresMsg display_figures = 18;  // in display_currency
+    string display_currency = 19;
+}
+
+enum ScorecardMsg {
+    SCORECARD_MSG_UNSPECIFIED = 0;
+    SCORECARD_MSG_ORDINARY = 1;
+    SCORECARD_MSG_BANK = 2;
+    SCORECARD_MSG_LENDER = 3;
+    SCORECARD_MSG_INSURER = 4;
+    SCORECARD_MSG_INVESTMENT = 5;
+}
+
+enum CheckOutcomeMsg {
+    CHECK_OUTCOME_MSG_UNSPECIFIED = 0;
+    CHECK_OUTCOME_MSG_PASS = 1;
+    CHECK_OUTCOME_MSG_FAIL = 2;
+    CHECK_OUTCOME_MSG_NOT_AVAILABLE = 3;
+}
+
+enum FinancialGroupMsg {
+    FINANCIAL_GROUP_MSG_UNSPECIFIED = 0;
+    FINANCIAL_GROUP_MSG_NONE = 1;  // the ordinary scorecard
+    FINANCIAL_GROUP_MSG_BANK = 2;
+    FINANCIAL_GROUP_MSG_LENDER = 3;
+    FINANCIAL_GROUP_MSG_INSURER = 4;
+    FINANCIAL_GROUP_MSG_INVESTMENT = 5;
+}
+
+// CheckResult.
+message CheckResultMsg {
+    int32 number = 1;
+    string name = 2;
+    DecimalValue figure = 3;
+    string threshold = 4;
+    CheckOutcomeMsg outcome = 5;
+}
+
+// FxConversion: price-currency units per one unit of the other currency.
+message FxConversionMsg {
+    DecimalValue rate = 1;
+    string rate_date = 2;
+    string source = 3;
+}
+
+// CompanyFigures.
+message CompanyFiguresMsg {
+    int32 version = 1;
+    string reporting_currency = 2;
+    FinancialGroupMsg group = 3;
+    string newest_report_date = 4;
+    int32 history_years = 5;
+    string newest_year_end = 6;
+    string latest_balance_sheet_date = 7;
+    DecimalValue equity = 8;
+    DecimalValue goodwill = 9;
+    DecimalValue intangibles = 10;
+    DecimalValue book_value = 11;
+    DecimalValue long_term_debt = 12;
+    DecimalValue current_debt = 13;
+    DecimalValue total_debt = 14;
+    DecimalValue latest_dividends_paid = 15;
+    DecimalValue average_net_cash_flow = 16;
+    DecimalValue average_dividends = 17;
+    DecimalValue average_owner_earnings = 18;
+    DecimalValue latest_owner_earnings = 19;
+    DecimalValue latest_net_cash_flow = 20;
+    int32 net_cash_flow_years = 21;
+    int32 owner_earnings_years = 22;
+    RoeResultMsg roe_cash_flow = 23;
+    RoeResultMsg roe_owner_earnings = 24;
+    DecimalValue adjusted_retained_earnings = 25;
+    DecimalValue oldest_retained_earnings = 26;
+    bool current_retained_earnings_estimated = 27;
+    bool oldest_retained_earnings_estimated = 28;
+    FinancialFiguresMsg financial = 29;  // unset for an ordinary company
+    repeated YearFiguresMsg years = 30;  // newest first
+}
+
+// RoeResult.
+message RoeResultMsg {
+    DecimalValue value = 1;  // percent
+    bool sign_fail = 2;
+    int32 entering_years = 3;
+    DecimalValue sum_numerator = 4;
+    DecimalValue sum_average_equity = 5;
+    repeated RoeYearMsg years = 6;  // newest first
+}
+
+// RoeYear.
+message RoeYearMsg {
+    string year_end = 1;
+    DecimalValue numerator = 2;
+    DecimalValue average_equity = 3;
+    DecimalValue pct = 4;
+}
+
+// YearFigures.
+message YearFiguresMsg {
+    string year_end = 1;
+    DecimalValue net_cash_flow = 2;
+    DecimalValue owner_earnings = 3;
+    DecimalValue capex_purchases = 4;
+    DecimalValue capex = 5;
+}
+
+// FinancialFigures.
+message FinancialFiguresMsg {
+    DecimalValue average_net_income = 1;
+    DecimalValue average_economic_earnings = 2;
+    DecimalValue average_common_dividends = 3;
+    DecimalValue latest_net_income = 4;
+    DecimalValue lower_earnings = 5;
+    RoeResultMsg roe_net_income = 6;
+    RoeResultMsg roe_economic = 7;
+    DecimalValue book_multiple = 8;
+    DecimalValue payout = 9;
+    DecimalValue quality = 10;
+    int32 quality_years = 11;
+    bool quality_denominator_non_positive = 12;
+    DecimalValue growth = 13;
+    int32 growth_years = 14;
+    int32 consistency_years = 15;
+    int32 consistency_passing_years = 16;
+    DecimalValue equity_to_assets_pct = 17;
+    bool net_assets_non_positive = 18;
+    DecimalValue tangible_common_equity = 19;
+    repeated FinancialYearFiguresMsg years = 20;  // newest first
+}
+
+// FinancialYearFigures.
+message FinancialYearFiguresMsg {
+    string year_end = 1;
+    DecimalValue net_income = 2;
+    DecimalValue economic_earnings = 3;
+    DecimalValue average_common_equity = 4;
 }
 
 // V5: one year behind the financial scorecard. Unset: not known.
