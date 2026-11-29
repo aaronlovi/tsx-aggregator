@@ -9,6 +9,7 @@ self=$(readlink -f "$0")
 repo=$(git -C "$(dirname "$self")" rev-parse --show-toplevel)
 stack="$repo/deploy/wsl/stack.sh"
 backups="$HOME/backups"
+snapshots="$repo/snapshots"
 
 if [ "${1:-}" = "--install-alias" ]; then
     line="alias tsx='bash $self'"
@@ -60,6 +61,63 @@ recent_lines() {
     docker logs --since "$2" tsx-aggregator 2>&1 | grep -E "$1" | tail -20 | cut -c1-220
 }
 
+# Fills the array "files" with the newest 12 files in $1 matching the name pattern $2 and prints them numbered,
+# 1 = newest. Newest by name: snapshots and backups both start with the date and time. Returns 1 if there are none.
+list_files() {
+    mapfile -t files < <(find "$1" -maxdepth 1 -type f -name "$2" -printf '%f\n' 2>/dev/null | sort -r | head -12)
+    if [ ${#files[@]} -eq 0 ]; then
+        echo "No $2 files in $1."
+        return 1
+    fi
+    local i
+    for i in "${!files[@]}"; do
+        printf '  %2d  %s\n' $((i + 1)) "${files[i]}"
+    done
+}
+
+# Asks for one of the files from list_files ($1 = the default number, $2 = the question) and prints its full path
+# (in directory $3). Returns 1 for a number not in the list.
+choose_file() {
+    local choice
+    read -rp "$2 [$1] " choice
+    choice=${choice:-$1}
+    if ! [[ $choice =~ ^[0-9]+$ ]] || [ "$choice" -lt 1 ] || [ "$choice" -gt ${#files[@]} ]; then
+        echo "No file $choice in the list." >&2
+        return 1
+    fi
+    echo "$3/${files[choice - 1]}"
+}
+
+# Diffs snapshot $1 (older) against $2 (newer) and saves the Markdown beside the newer one, named after both.
+diff_snapshots() {
+    local out
+    out="${2%.csv}.vs-$(basename "$1" | cut -c1-15).diff.md"
+    if tsx_ops diff "$1" "$2" | tee "$out"; then
+        echo
+        echo "Saved: $out"
+    else
+        rm -f "$out"
+        return 1
+    fi
+}
+
+compare_snapshots() {
+    list_files "$snapshots" '*.csv' || return 1
+    if [ ${#files[@]} -lt 2 ]; then
+        echo "Need two snapshots to compare."
+        return 1
+    fi
+    local older newer
+    older=$(choose_file 2 "Older snapshot (before):" "$snapshots") || return 1
+    newer=$(choose_file 1 "Newer snapshot (after):" "$snapshots") || return 1
+    if [ "$older" = "$newer" ]; then
+        echo "That is the same snapshot twice."
+        return 1
+    fi
+    echo
+    diff_snapshots "$older" "$newer"
+}
+
 address() {
     ip -4 -o addr show scope global 2>/dev/null | awk '{print $4}' | cut -d/ -f1 | grep -v '^172\.' | head -1
 }
@@ -89,6 +147,7 @@ while :; do
   12  Event queue
   13  Take a score snapshot
   14  Rebuild all processed reports (dry run first)
+  21  Compare two snapshots (saved as .diff.md)
 
   Maintenance
   15  Back up the database
@@ -137,6 +196,7 @@ EOF
             fi
             pause_for_enter ;;
         19) confirm "Empty the priority queue?" && tsx_ops priority clear --execute; pause_for_enter ;;
+        21) compare_snapshots; pause_for_enter ;;
         q|Q) exit 0 ;;
         *) echo "Unknown choice: $choice" ;;
     esac
