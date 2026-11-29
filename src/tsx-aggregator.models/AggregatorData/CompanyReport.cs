@@ -188,6 +188,9 @@ public class CompanyReport
     /// </summary>
     internal IReadOnlyDictionary<DateOnly, CashFlowItem> AnnualCashFlowItems => _annualProcessedCashFlowItems;
 
+    /// <summary>The annual income statements as reported, kept after V12b, oldest first.</summary>
+    internal IReadOnlyDictionary<DateOnly, RawReportDataMap> AnnualRawIncomeStatements => _annualRawIncomeStatements;
+
     /// <summary>The annual balance sheets as reported, kept after V12b and the equity guard, oldest first.</summary>
     internal IReadOnlyDictionary<DateOnly, RawReportDataMap> AnnualRawBalanceSheets => _annualRawBalanceSheets;
 
@@ -670,16 +673,13 @@ public class CompanyReport
                 && _annualRawIncomeStatements.TryGetValue(openingSheet.Key, out RawReportDataMap? oi) ? oi : null;
 
             decimal? netIncome = ReconcileNetIncome(income, cash);
-            decimal dividends = Math.Abs(cash.FirstPresent("CommonStockDividendPaid", "CashDividendsPaid") ?? 0);
+            decimal dividends = CommonDividendsOf(cash);
             decimal? economic = null;
             decimal? averageEquity = null;
             if (opening?["StockholdersEquity"] is decimal openingEquity && sheet["StockholdersEquity"] is decimal closingEquity)
                 (economic, averageEquity) = EconomicEarnings(openingEquity, closingEquity, opening, sheet, income, openingIncome, cash, dividends);
 
-            // Gains on businesses and property sold (negative in the cash-flow statement) are not earnings
-            decimal gains = -Math.Min(0, cash["GainLossOnSaleOfBusiness"] ?? 0) - Math.Min(0, cash["GainLossOnSaleOfPPE"] ?? 0);
-            if (gains > GainsAtMostOfNetIncome * Math.Abs(netIncome ?? 0))
-                gains = 0;
+            decimal gains = SaleGainsOf(cash, netIncome);
 
             years.Add(new FinancialYear(date, netIncome - gains, economic - gains, averageEquity, dividends));
         }
@@ -704,7 +704,7 @@ public class CompanyReport
     /// cash-flow statement's net income, if close enough (SLF, IAG, POW 2023 are wrong on the income statement, BNS
     /// 2024-25 on EPS). Null when they can't be reconciled.
     /// </summary>
-    private static decimal? ReconcileNetIncome(RawReportDataMap income, RawReportDataMap cash)
+    internal static decimal? ReconcileNetIncome(RawReportDataMap income, RawReportDataMap cash)
     {
         static bool Close(decimal a, decimal b, decimal tolerance) => Math.Abs(a - b) <= tolerance * Math.Max(Math.Abs(a), Math.Abs(b));
 
@@ -722,6 +722,20 @@ public class CompanyReport
         decimal pick = Math.Abs(netIncome - cashFlow) <= Math.Abs(byEps - cashFlow) ? netIncome : byEps;
         return Close(pick, cashFlow, NetIncomeMatchesCashFlow) ? pick : null;
     }
+
+    /// <summary>
+    /// Gains on businesses and property sold (negative in the cash-flow statement), which are not earnings; 0 when they
+    /// are over 75% of the year's net income, which is not a gain on a sale (GWO, IAG, SFC).
+    /// </summary>
+    internal static decimal SaleGainsOf(RawReportDataMap cash, decimal? netIncome)
+    {
+        decimal gains = -Math.Min(0, cash["GainLossOnSaleOfBusiness"] ?? 0) - Math.Min(0, cash["GainLossOnSaleOfPPE"] ?? 0);
+        return gains > GainsAtMostOfNetIncome * Math.Abs(netIncome ?? 0) ? 0 : gains;
+    }
+
+    /// <summary>Common dividends paid, as Abs: CommonStockDividendPaid, else all cash dividends; 0 when neither.</summary>
+    internal static decimal CommonDividendsOf(RawReportDataMap cash) =>
+        Math.Abs(cash.FirstPresent("CommonStockDividendPaid", "CashDividendsPaid") ?? 0);
 
     /// <summary>
     /// A year's economic earnings and average common equity (V5). From the share counts instead when cash was raised

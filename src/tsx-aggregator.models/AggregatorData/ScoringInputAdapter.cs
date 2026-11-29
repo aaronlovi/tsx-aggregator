@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using InnoAndLogic.Scoring.Rules.Input;
+using CoreFinancialGroup = InnoAndLogic.Scoring.Rules.Common.FinancialGroup;
+using CoreFinancialYear = InnoAndLogic.Scoring.Rules.Input.FinancialYear;
 
 namespace tsx_aggregator.models;
 
@@ -10,30 +12,84 @@ namespace tsx_aggregator.models;
 /// days after the last that counted) are not passed.
 /// </summary>
 public static class ScoringInputAdapter {
+    /// <summary>The year IFRS 17 reset insurers' equity: its change is not earnings (as tsx's financial scorecard).</summary>
+    private const int Ifrs17ResetYear = 2022;
+
+    /// <summary>TMX's accumulated other comprehensive income (Q-16; M-12, M-18).</summary>
+    private const string AociKey = "GainsLossesNotAffectingRetainedEarnings";
+
     /// <summary>
-    /// The core's input for an ordinary company (T4): years, annual and current balance sheets, the newest report date.
-    /// The reporting currency is the newest complete set's tag, else <paramref name="listingCurrency"/> (raw reports
-    /// stored before X1 have none, and tsx converted nothing for them). The financial group and its figures come with
-    /// T5 (until then the ordinary scorecard).
+    /// The core's input (T4, T5a): years, annual and current balance sheets, the newest report date and, for a
+    /// financial company, its group and financial years. The reporting currency is the newest complete set's tag, else
+    /// <paramref name="listingCurrency"/> (raw reports stored before X1 have none, and tsx converted nothing for them).
+    /// <paramref name="group"/> is tsx's group map (<see cref="FinancialGroups.Of"/>), null for the ordinary scorecard
+    /// (brokers and asset managers stay ordinary, Q-26). A bank's or lender's AOCI change is left out of its economic
+    /// earnings (Q-16 (a), as M-18 measured).
     /// </summary>
     /// <exception cref="InvalidOperationException">The report wasn't processed.</exception>
-    public static CompanyInput Build(CompanyReport report, string listingCurrency) {
+    public static CompanyInput Build(CompanyReport report, string listingCurrency, FinancialGroup? group) {
         RequireProcessed(report);
         ArgumentException.ThrowIfNullOrWhiteSpace(listingCurrency);
         string currency = (string.IsNullOrWhiteSpace(report.ReportingCurrency) ? listingCurrency : report.ReportingCurrency).Trim().ToUpperInvariant();
+        CoreFinancialGroup coreGroup = ToCoreGroup(group);
+        IReadOnlyList<AnnualYear> years = Years(report);
+        RawReportDataMap? newestAnnualSheet = NewestAnnualSheet(report);
+        bool financial = coreGroup != CoreFinancialGroup.None;
         return new CompanyInput(
             CompanyKey: report.Symbol,
             ReportingCurrency: currency,
-            Group: InnoAndLogic.Scoring.Rules.Common.FinancialGroup.None,
-            ExcludeAociFromEconomicEarnings: false,
-            Years: Years(report),
+            Group: coreGroup,
+            ExcludeAociFromEconomicEarnings: coreGroup is CoreFinancialGroup.Bank or CoreFinancialGroup.Lender,
+            Years: years,
             AnnualBalanceSheets: AnnualBalanceSheets(report),
             LatestBalanceSheet: LatestBalanceSheet(report),
             NewestReportDate: NewestReportDate(report),
-            FinancialYears: Array.Empty<InnoAndLogic.Scoring.Rules.Input.FinancialYear>(),
-            LatestAnnualTotalAssets: null,
-            LatestAnnualSeparateAccountAssets: null,
+            FinancialYears: financial ? FinancialYears(report, years, coreGroup) : Array.Empty<CoreFinancialYear>(),
+            LatestAnnualTotalAssets: financial ? newestAnnualSheet?["TotalAssets"] : null,
+            LatestAnnualSeparateAccountAssets: financial ? newestAnnualSheet?["SeparateAccountAssets"] : null,
             TangibleEquityIntangibles: null);
+    }
+
+    /// <summary>tsx's group (V5) as the core's; null is the ordinary scorecard.</summary>
+    private static CoreFinancialGroup ToCoreGroup(FinancialGroup? group) => group switch {
+        null => CoreFinancialGroup.None,
+        FinancialGroup.Bank => CoreFinancialGroup.Bank,
+        FinancialGroup.Lender => CoreFinancialGroup.Lender,
+        FinancialGroup.Insurer => CoreFinancialGroup.Insurer,
+        FinancialGroup.Investment => CoreFinancialGroup.Investment,
+        _ => throw new ArgumentOutOfRangeException(nameof(group), group, "unknown financial group"),
+    };
+
+    /// <summary>
+    /// One financial year per annual year, newest first (T5a): net income to common reconciled as V5 does (null without
+    /// an income statement or when it can't be reconciled), common dividends as Abs, sale gains under V5's guard, and
+    /// an insurer's 2022 economic earnings marked unusable (IFRS 17 reset its equity).
+    /// </summary>
+    private static List<CoreFinancialYear> FinancialYears(CompanyReport report, IReadOnlyList<AnnualYear> years, CoreFinancialGroup group) {
+        List<CoreFinancialYear> financialYears = new(years.Count);
+        foreach (AnnualYear year in years) {
+            RawReportDataMap cash = report.AnnualRawCashFlowReports[year.YearEnd];
+            decimal? netIncome = report.AnnualRawIncomeStatements.TryGetValue(year.YearEnd, out RawReportDataMap? income)
+                ? CompanyReport.ReconcileNetIncome(income, cash)
+                : null;
+            financialYears.Add(new CoreFinancialYear(
+                YearEnd: year.YearEnd,
+                NetIncomeToCommon: netIncome,
+                CommonDividends: CompanyReport.CommonDividendsOf(cash),
+                SaleGains: CompanyReport.SaleGainsOf(cash, netIncome),
+                EconomicEarningsUsable: !(group == CoreFinancialGroup.Insurer && year.YearEnd.Year == Ifrs17ResetYear),
+                HasEconomicEarningsOverride: false,
+                EconomicEarningsOverride: null));
+        }
+        return financialYears;
+    }
+
+    /// <summary>The newest annual balance sheet kept; null when there is none.</summary>
+    private static RawReportDataMap? NewestAnnualSheet(CompanyReport report) {
+        RawReportDataMap? newest = null;
+        foreach (RawReportDataMap sheet in report.AnnualRawBalanceSheets.Values)
+            newest = sheet;
+        return newest;
     }
 
     /// <summary>
@@ -92,8 +148,8 @@ public static class ScoringInputAdapter {
                 CurrentDebt: sheet.FirstPresent(CompanyReport.ShortTermDebtKeys) ?? 0m,
                 RetainedEarnings: retainedEarnings,
                 RetainedEarningsEstimated: estimated,
-                PreferredValue: null,
-                Aoci: null));
+                PreferredValue: sheet["PreferredStock"],
+                Aoci: sheet[AociKey]));
         }
         return sheets;
     }
