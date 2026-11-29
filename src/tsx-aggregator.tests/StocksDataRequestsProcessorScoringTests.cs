@@ -277,6 +277,24 @@ public sealed class StocksDataRequestsProcessorScoringTests : IAsyncLifetime {
     }
 
     [Fact]
+    public async Task StocksRequest_WhenOneCompanysFiguresAreCorrupted_IsRebuildingAndTheOthersAreScored() {
+        RatesReply();
+        string corrupted = Report(Figures("CAD")).Replace("\"HistoryYears\":5", "\"HistoryYears\":\"five\"", StringComparison.Ordinal);
+        Assert.Contains("\"five\"", corrupted, StringComparison.Ordinal);
+        SetupStocks(Dto("BAD", corrupted), Dto("NMR.UN", Report(Figures("CAD"))));
+
+        GetStocksDataReply reply = await RequestStocks();
+
+        Assert.True(reply.Success);
+        Assert.Equal(2, reply.StocksData.Count);
+        var states = new Dictionary<string, ScoringState>(StringComparer.Ordinal);
+        foreach (GetStocksDataReplyItem item in reply.StocksData)
+            states[item.InstrumentSymbol] = item.ScoringState;
+        Assert.Equal(ScoringState.Rebuilding, states["BAD"]);
+        Assert.Equal(ScoringState.Scored, states["NMR.UN"]);
+    }
+
+    [Fact]
     public async Task StocksRequest_WhenTheCoreRefusesTheMarketInput_IsFailedAndStillServed() {
         RatesReply();
 
