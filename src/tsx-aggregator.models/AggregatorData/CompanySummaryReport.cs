@@ -16,6 +16,7 @@ public record CompanySummaryReport(
     decimal? PercentageUpside,
     decimal? ReturnOnEquity_FromCashFlow,
     decimal? ReturnOnEquity_FromOwnerEarnings,
+    ReportScoringState ScoringState,
     DateTimeOffset? MostRecentAnnualReportDate = null,
     DateTimeOffset? MostRecentQuarterlyReportDate = null,
     DateTimeOffset? LastUpdatedDate = null) {
@@ -35,6 +36,7 @@ public record CompanySummaryReport(
             fullDetailReport.PercentageUpside,
             fullDetailReport.ReturnOnEquity_FromCashFlow,
             fullDetailReport.ReturnOnEquity_FromOwnerEarnings,
+            fullDetailReport.ScoringState,
             fullDetailReport.MostRecentAnnualReportDate,
             fullDetailReport.MostRecentQuarterlyReportDate,
             fullDetailReport.LastUpdatedDate);

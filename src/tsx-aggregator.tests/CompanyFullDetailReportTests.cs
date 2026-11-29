@@ -161,7 +161,6 @@ public class CompanyFullDetailReportTests {
 
         Assert.Equal(state, report.ScoringState);
         Assert.Null(report.CurBookValue);
-        Assert.Null(report.CurMarketCap);
         Assert.Null(report.MaxPrice);
         Assert.Equal(0m, report.CurLongTermDebt);
         Assert.Equal(0, report.OverallScore);
@@ -321,5 +320,24 @@ public class CompanyFullDetailReportTests {
         Assert.Equal("Pass", json["doesPassCheck_DebtToEquitySmallEnough"]!.GetValue<string>());
         Assert.False(json.ContainsKey("allChecks"));
         Assert.False(json.ContainsKey("isTopScore"));
+    }
+
+    [Theory]
+    [InlineData(ReportScoringState.Rebuilding)]
+    [InlineData(ReportScoringState.Failed)]
+    public void CurMarketCap_WhenNotScored_IsThePriceTimesTheShareCount(ReportScoringState state) {
+        var report = new CompanyFullDetailReport(ScoredReports.Listing(price: 12.5m, shares: 4_000_000), state, score: null, new ScoringOptions());
+
+        Assert.Equal(50_000_000m, report.CurMarketCap);
+    }
+
+    [Theory]
+    [InlineData(0, 4_000_000)]
+    [InlineData(12.5, 0)]
+    public void CurMarketCap_WhenNotScoredWithoutAQuoteOrShares_IsNull(double price, long shares) {
+        var report = new CompanyFullDetailReport(ScoredReports.Listing(price: (decimal)price, shares: shares), ReportScoringState.Rebuilding,
+            score: null, new ScoringOptions());
+
+        Assert.Null(report.CurMarketCap);
     }
 }

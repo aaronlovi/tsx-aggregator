@@ -26,6 +26,8 @@ public class DashboardAggregatesResponseTests {
         // Act
         var response = new DashboardAggregatesResponse(
             TotalCompanies: 500,
+            CompaniesRebuilding: 3,
+            CompaniesFailed: 1,
             CompaniesWithPriceData: 450,
             CompaniesWithoutPriceData: 50,
             CompaniesPassingAllChecks: 5,
@@ -39,6 +41,8 @@ public class DashboardAggregatesResponseTests {
 
         // Assert
         _ = response.TotalCompanies.Should().Be(500);
+        Assert.Equal(3, response.CompaniesRebuilding);
+        Assert.Equal(1, response.CompaniesFailed);
         _ = response.CompaniesWithPriceData.Should().Be(450);
         _ = response.CompaniesWithoutPriceData.Should().Be(50);
         _ = response.CompaniesPassingAllChecks.Should().Be(5);

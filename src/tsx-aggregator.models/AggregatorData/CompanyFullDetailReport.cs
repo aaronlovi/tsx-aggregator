@@ -195,8 +195,13 @@ public class CompanyFullDetailReport {
 
     // Calculated by the core. Null when an input is missing, or a denominator is 0.
 
-    /// <summary>Null without a quote or share count (decision 20).</summary>
-    public decimal? CurMarketCap => _score?.MarketCap;
+    /// <summary>
+    /// Price × shares, the core's when scored; for a company it didn't score (rebuilding, failed), the quote × the stored share
+    /// count, which needs no figures (T8b). Null without a quote or share count (decision 20).
+    /// </summary>
+    public decimal? CurMarketCap => _score is not null
+        ? _score.MarketCap
+        : PricePerShare > 0 && CurNumShares > 0 ? PricePerShare * CurNumShares : null;
     /// <summary>Long-term plus short-term debt: what checks 1 (D/E) and 10 (D/B) use (X3, decision 5).</summary>
     public decimal CurTotalDebt => _figures?.TotalDebt ?? 0M;
     public decimal? DebtToEquityRatio => _score?.DebtToEquity;

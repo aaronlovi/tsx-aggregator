@@ -487,4 +487,52 @@ public class TopScoreDiffComputerTests {
         list.Any().Should().Be(listed);
         report.OverallScore.Should().Be(16, "staleness does not change the score");
     }
+
+    // --- T8b: a company the core didn't score this time is carried forward from the previous list ---
+
+    private static CompanyFullDetailReport Unscored(string symbol, ReportScoringState state) =>
+        new(ScoredReports.Listing(symbol, symbol + " Corp"), state, score: null, new ScoringOptions());
+
+    [Theory]
+    [InlineData(ReportScoringState.Rebuilding)]
+    [InlineData(ReportScoringState.Failed)]
+    public void ComputeTopScoreList_WhenAPreviousTopCompanyIsNotScored_CarriesItForward(ReportScoringState state) {
+        TopScoreCompany previousDef = MakeTopScoreCompanyRecord("DEF.TO", "DEF Inc");
+        IReadOnlyList<TopScoreCompany> previous = [MakeTopScoreCompanyRecord("ABC.TO", "ABC Corp"), previousDef];
+
+        TopScoreList list = TopScoreDiffComputer.ComputeTopScoreList([MakeTopScoreCompany("ABC.TO", "ABC Corp"), Unscored("DEF.TO", state)], previous);
+
+        Assert.Equal(["ABC.TO", "DEF.TO"], list.Companies.Select(c => c.InstrumentSymbol));
+        Assert.Same(previousDef, list.Companies[1]);
+        Assert.Equal(["DEF.TO"], list.CarriedForward);
+        Assert.Null(TopScoreDiffComputer.ComputeDiff(previous, list.Companies));
+    }
+
+    [Fact]
+    public void ComputeTopScoreList_WhenAnUnscoredCompanyWasNotOnThePreviousList_LeavesItOut() {
+        TopScoreList list = TopScoreDiffComputer.ComputeTopScoreList(
+            [Unscored("DEF.TO", ReportScoringState.Rebuilding)], [MakeTopScoreCompanyRecord("ABC.TO", "ABC Corp")]);
+
+        Assert.Empty(list.Companies);
+        Assert.Empty(list.CarriedForward);
+    }
+
+    [Fact]
+    public void ComputeTopScoreList_WhenAPreviousTopCompanyIsScoredBelowTheCutoff_DropsIt() {
+        TopScoreList list = TopScoreDiffComputer.ComputeTopScoreList(
+            [MakeLowScoreCompany("ABC.TO", "ABC Corp")], [MakeTopScoreCompanyRecord("ABC.TO", "ABC Corp")]);
+
+        Assert.Empty(list.Companies);
+        Assert.Empty(list.CarriedForward);
+    }
+
+    [Fact]
+    public void ComputeTopScoreList_WhenACarriedCompanySortsBetweenOthers_KeepsTheListInSymbolOrder() {
+        IReadOnlyList<TopScoreCompany> previous = [MakeTopScoreCompanyRecord("BBB", "B"), MakeTopScoreCompanyRecord("CCC", "C")];
+
+        TopScoreList list = TopScoreDiffComputer.ComputeTopScoreList(
+            [MakeTopScoreCompany("CCC", "C"), Unscored("BBB", ReportScoringState.Failed), MakeTopScoreCompany("AAA", "A")], previous);
+
+        Assert.Equal(["AAA", "BBB", "CCC"], list.Companies.Select(c => c.InstrumentSymbol));
+    }
 }

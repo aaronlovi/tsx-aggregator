@@ -65,11 +65,15 @@ public class CompaniesController : Controller {
         // Sort the output list first by overall score ascending, then by the average of total return ascending
         fullDetailReports.Sort(ByScoreThenAverageReturn(descending: false));
 
-        // Keep only the bottom 'GetCompaniesMaxNumCompanies' companies, and transform to summary reports
-        var summaryReports = fullDetailReports
-            .Take(GetCompaniesMaxNumCompanies)
-            .Select(CompanySummaryReport.FromDetailedReport)
-            .ToList();
+        // Keep the bottom 'GetCompaniesMaxNumCompanies' scored companies: a rebuilding or failed one has no score yet, not a
+        // low one (T8b)
+        var summaryReports = new List<CompanySummaryReport>(GetCompaniesMaxNumCompanies);
+        foreach (CompanyFullDetailReport report in fullDetailReports) {
+            if (summaryReports.Count == GetCompaniesMaxNumCompanies)
+                break;
+            if (report.ScoringState == ReportScoringState.Scored)
+                summaryReports.Add(CompanySummaryReport.FromDetailedReport(report));
+        }
 
         return Ok(summaryReports);
     }
@@ -249,6 +253,17 @@ public class CompaniesController : Controller {
                 return BadRequest(new { error = loaded.ErrMsg });
 
             int totalCompanies = reports.Count;
+            // The distribution counts scored companies only; the unscored are counted apart (T8b)
+            var scored = new List<CompanyFullDetailReport>(reports.Count);
+            int rebuilding = 0, failed = 0;
+            foreach (CompanyFullDetailReport report in reports) {
+                if (report.ScoringState == ReportScoringState.Scored)
+                    scored.Add(report);
+                else if (report.ScoringState == ReportScoringState.Rebuilding)
+                    rebuilding++;
+                else
+                    failed++;
+            }
             var withPrice = reports.Where(r => r.CurMarketCap > 0).ToList();
             int companiesWithPriceData = withPrice.Count;
             int companiesWithoutPriceData = totalCompanies - companiesWithPriceData;
@@ -268,7 +283,7 @@ public class CompaniesController : Controller {
                 totalMarketCap = withPrice.Sum(r => r.CurMarketCap) ?? 0M;
             }
 
-            var scoreDistribution = reports
+            var scoreDistribution = scored
                 .GroupBy(r => r.OverallScore)
                 .Select(g => new ScoreDistributionItem(g.Key, g.Count()))
                 .OrderByDescending(s => s.Score)
@@ -292,6 +307,8 @@ public class CompaniesController : Controller {
 
             var response = new DashboardAggregatesResponse(
                 TotalCompanies: totalCompanies,
+                CompaniesRebuilding: rebuilding,
+                CompaniesFailed: failed,
                 CompaniesWithPriceData: companiesWithPriceData,
                 CompaniesWithoutPriceData: companiesWithoutPriceData,
                 CompaniesPassingAllChecks: companiesPassingAllChecks,

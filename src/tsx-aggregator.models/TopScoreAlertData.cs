@@ -40,25 +40,49 @@ public record TopScoreDiff(
     IReadOnlyList<TopScoreCompany> Added,
     IReadOnlyList<TopScoreCompany> Removed);
 
+/// <summary>The top-score list of one alert cycle.</summary>
+/// <param name="Companies">The top-score companies, by symbol.</param>
+/// <param name="CarriedForward">Symbols kept from the previous list because the core didn't score them this time (rebuilding, failed).</param>
+public record TopScoreList(IReadOnlyList<TopScoreCompany> Companies, IReadOnlyList<string> CarriedForward);
+
 public static class TopScoreDiffComputer {
 
     /// <summary>The top-score companies (scored, 14+, not stale; the core judged staleness at its scoring date).</summary>
-    public static IReadOnlyList<TopScoreCompany> ComputeTopScoreList(IReadOnlyList<CompanyFullDetailReport> reports) {
-        return reports
-            .Where(r => r.IsTopScore)
-            .Select(r => new TopScoreCompany(
-                r.InstrumentSymbol,
-                r.CompanyName,
-                r.PricePerShare,
-                r.MaxPrice,
-                r.PercentageUpside,
-                r.CurMarketCap,
-                r.EstimatedNextYearTotalReturnPercentage_FromCashFlow,
-                r.EstimatedNextYearTotalReturnPercentage_FromOwnerEarnings,
-                r.OverallScore,
-                r.NotAvailableCount))
-            .OrderBy(c => c)
-            .ToList();
+    public static IReadOnlyList<TopScoreCompany> ComputeTopScoreList(IReadOnlyList<CompanyFullDetailReport> reports) =>
+        ComputeTopScoreList(reports, []).Companies;
+
+    /// <summary>
+    /// The top-score companies, plus each company on <paramref name="previous"/> that the core didn't score this time
+    /// (rebuilding during a requeue, or failed), kept as it was: not scored is not a verdict, so the alert reports no
+    /// change for it (T8b).
+    /// </summary>
+    public static TopScoreList ComputeTopScoreList(IReadOnlyList<CompanyFullDetailReport> reports, IReadOnlyList<TopScoreCompany> previous) {
+        var previousBySymbol = new Dictionary<string, TopScoreCompany>(StringComparer.OrdinalIgnoreCase);
+        foreach (TopScoreCompany company in previous)
+            previousBySymbol[company.InstrumentSymbol] = company;
+
+        var companies = new List<TopScoreCompany>();
+        var carriedForward = new List<string>();
+        foreach (CompanyFullDetailReport report in reports) {
+            if (report.IsTopScore) {
+                companies.Add(new TopScoreCompany(
+                    report.InstrumentSymbol,
+                    report.CompanyName,
+                    report.PricePerShare,
+                    report.MaxPrice,
+                    report.PercentageUpside,
+                    report.CurMarketCap,
+                    report.EstimatedNextYearTotalReturnPercentage_FromCashFlow,
+                    report.EstimatedNextYearTotalReturnPercentage_FromOwnerEarnings,
+                    report.OverallScore,
+                    report.NotAvailableCount));
+            } else if (report.ScoringState != ReportScoringState.Scored && previousBySymbol.TryGetValue(report.InstrumentSymbol, out TopScoreCompany? kept)) {
+                companies.Add(kept);
+                carriedForward.Add(kept.InstrumentSymbol);
+            }
+        }
+        companies.Sort();
+        return new TopScoreList(companies, carriedForward);
     }
 
     public static TopScoreDiff? ComputeDiff(IReadOnlyList<TopScoreCompany> previous, IReadOnlyList<TopScoreCompany> current) {

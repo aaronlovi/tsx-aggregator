@@ -259,4 +259,39 @@ public class TopScoreAlertServiceTests {
             It.IsAny<string>(), It.Is<string>(b => b.Contains("ABC.TO")), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Once);
         quotes.Verify(m => m.PostRequest(It.IsAny<QuoteServiceInputBase>()), Times.Never);
     }
+
+    [Theory]
+    [InlineData(ScoringState.Rebuilding)]
+    [InlineData(ScoringState.Failed)]
+    public async Task ExecuteAsync_WhenATopCompanyIsNoLongerScored_SendsNoEmail(ScoringState state) {
+        // T8b: rebuilding (a requeue) or failed is not a verdict, so the company is carried forward, not "removed"
+        int callCount = 0;
+        var requestProcessor = new Mock<IStocksDataRequestsProcessor>();
+        _ = requestProcessor.Setup(m => m.PostRequest(It.IsAny<StocksDataRequestsInputBase>()))
+            .Returns((StocksDataRequestsInputBase input) => {
+                callCount++;
+                GetStocksDataReply reply = CreateReplyWithItems(("ABC.TO", "ABC Corp"), ("DEF.TO", "DEF Inc"));
+                if (callCount > 1) {
+                    reply.StocksData[1].ScoringState = state;
+                    reply.StocksData[1].Score = null;
+                }
+                _ = Task.Run(() => input.Completed.SetResult(reply));
+                return true;
+            });
+        var emailService = new Mock<IEmailService>();
+        _ = emailService.Setup(m => m.SendEmailAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+        var settings = CreateValidSettings();
+        settings.CheckIntervalMinutes = 0;
+        var service = new TopScoreAlertService(requestProcessor.Object, SetupQuoteService(new Dictionary<string, decimal>()).Object,
+            emailService.Object, Options.Create(settings), new Mock<ILogger<TopScoreAlertService>>().Object);
+
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+        await service.StartAsync(cts.Token);
+        await Task.Delay(1500);
+        await service.StopAsync(CancellationToken.None);
+
+        Assert.True(callCount >= 3, $"{callCount} cycles");
+        emailService.Verify(m => m.SendEmailAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
 }

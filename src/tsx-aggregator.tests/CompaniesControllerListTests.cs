@@ -170,6 +170,7 @@ public class CompaniesControllerListTests {
             PercentageUpside: 20M,
             ReturnOnEquity_FromCashFlow: 0.12M,
             ReturnOnEquity_FromOwnerEarnings: 0.11M,
+            ScoringState: ReportScoringState.Scored,
             MostRecentAnnualReportDate: annual,
             MostRecentQuarterlyReportDate: quarterly,
             LastUpdatedDate: updated));
@@ -455,6 +456,8 @@ public class CompaniesControllerListTests {
         var agg = OkValue<DashboardAggregatesResponse>(await Controller.GetDashboardAggregates());
 
         _ = agg.TotalCompanies.Should().Be(5);
+        Assert.Equal(0, agg.CompaniesRebuilding);
+        Assert.Equal(0, agg.CompaniesFailed);
         _ = agg.CompaniesWithPriceData.Should().Be(4);
         _ = agg.CompaniesWithoutPriceData.Should().Be(1);
         _ = agg.CompaniesPassingAllChecks.Should().Be(2);
@@ -573,5 +576,52 @@ public class CompaniesControllerListTests {
         all.Companies.Select(c => c.InstrumentSymbol).Should().BeEquivalentTo("CURR", "STALE");
         bottom.Select(c => c.InstrumentSymbol).Should().BeEquivalentTo("CURR", "STALE");
         all.Companies.Should().OnlyContain(c => c.OverallScore == 16);
+    }
+
+    // ---- T8b: companies the core didn't score (rebuilding until the requeue, or failed) ----
+
+    /// <summary>A company tsx-aggregator sends without a score: price 50, 10M shares.</summary>
+    private static GetStocksDataReplyItem UnscoredItem(string symbol, ScoringState state) {
+        GetStocksDataReplyItem item = Item(symbol);
+        item.ScoringState = state;
+        item.Score = null;
+        return item;
+    }
+
+    [Fact]
+    public async Task GetBottomCompanies_WhenACompanyIsNotScored_LeavesItOut() {
+        SetupStocksData(Item("TOP16"), UnscoredItem("REBUILD", ScoringState.Rebuilding), DistressedItem("LOW0"),
+            UnscoredItem("FAILED", ScoringState.Failed));
+
+        var reports = OkValue<IEnumerable<CompanySummaryReport>>(await Controller.GetBottomCompanies()).ToList();
+
+        Assert.Equal(["LOW0", "TOP16"], reports.Select(r => r.InstrumentSymbol));
+    }
+
+    [Fact]
+    public async Task GetAllCompanies_WhenACompanyIsNotScored_ListsItWithItsState() {
+        SetupStocksData(UnscoredItem("REBUILD", ScoringState.Rebuilding), Item("TOP16"), UnscoredItem("FAILED", ScoringState.Failed));
+
+        var page = OkValue<PagedCompanySummaryReports>(await Controller.GetAllCompanies(1, 10));
+
+        Assert.Equal(["TOP16", "REBUILD", "FAILED"], page.Companies.Select(c => c.InstrumentSymbol));
+        Assert.Equal([ReportScoringState.Scored, ReportScoringState.Rebuilding, ReportScoringState.Failed], page.Companies.Select(c => c.ScoringState));
+        Assert.Equal(500_000_000m, page.Companies.ElementAt(1).CurMarketCap); // 50 x 10M: the price is known without a score
+    }
+
+    [Fact]
+    public async Task GetDashboardAggregates_WhenCompaniesAreNotScored_CountsThemOutsideTheScoreDistribution() {
+        SetupStocksData(Item("A"), UnscoredItem("R1", ScoringState.Rebuilding), UnscoredItem("R2", ScoringState.Rebuilding),
+            UnscoredItem("F1", ScoringState.Failed), DistressedItem("E"));
+
+        var agg = OkValue<DashboardAggregatesResponse>(await Controller.GetDashboardAggregates());
+
+        Assert.Equal(5, agg.TotalCompanies);
+        Assert.Equal(2, agg.CompaniesRebuilding);
+        Assert.Equal(1, agg.CompaniesFailed);
+        Assert.Equal(5, agg.CompaniesWithPriceData); // unscored companies still have a quote
+        Assert.Equal([new ScoreDistributionItem(16, 1), new ScoreDistributionItem(0, 1)], agg.ScoreDistribution);
+        // A 500M + E 10M + three unscored at 500M each
+        Assert.Equal(2_010_000_000m, agg.TotalMarketCap);
     }
 }

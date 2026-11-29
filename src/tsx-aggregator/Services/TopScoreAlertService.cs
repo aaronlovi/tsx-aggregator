@@ -89,10 +89,14 @@ internal class TopScoreAlertService : BackgroundService {
             reports.Add(CompanyFullDetailReport.FromReplyItem(item));
         }
 
-        // Step 3: Compute top-score list
-        IReadOnlyList<TopScoreCompany> currentList = TopScoreDiffComputer.ComputeTopScoreList(reports);
+        // Step 3: Compute top-score list; a previous top company the core didn't score this time is kept (T8b)
+        TopScoreList topScores = TopScoreDiffComputer.ComputeTopScoreList(reports, _previousList ?? []);
+        IReadOnlyList<TopScoreCompany> currentList = topScores.Companies;
 
         _logger.LogInformation("TopScoreAlertService - Found {Count} top-score companies", currentList.Count);
+        if (topScores.CarriedForward.Count > 0)
+            _logger.LogInformation("TopScoreAlertService - Kept {Count} top-score companies the core didn't score this time: {Symbols}",
+                topScores.CarriedForward.Count, string.Join(", ", topScores.CarriedForward));
 
         // Step 4: First run establishes baseline (or sends test email if configured)
         if (_previousList is null) {
