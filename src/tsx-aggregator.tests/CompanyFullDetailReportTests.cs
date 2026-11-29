@@ -340,4 +340,50 @@ public class CompanyFullDetailReportTests {
 
         Assert.Null(report.CurMarketCap);
     }
+
+    // FromReplyItem's defaults for an item without a price or from an older server (restored: T8a's rule-test removal took them)
+
+    [Fact]
+    public void FromReplyItem_WhenThePriceIsUnset_IsZeroWithoutAMarketCap() {
+        // Threw a NullReferenceException in the DecimalValue conversion (code review, step 6)
+        var item = new GetStocksDataReplyItem {
+            Exchange = "TSX", CompanySymbol = "TST", InstrumentSymbol = "TST", CompanyName = "Test Co", InstrumentName = "Test Co Common",
+            CurrentNumShares = 100, NumAnnualProcessedCashFlowReports = 5,
+        };
+
+        CompanyFullDetailReport report = CompanyFullDetailReport.FromReplyItem(item);
+
+        Assert.Equal(0m, report.PricePerShare);
+        Assert.Null(report.CurMarketCap);
+    }
+
+    [Fact]
+    public void FromReplyItem_WhenTheSettingsAreSent_ReadsThem() {
+        var item = new GetStocksDataReplyItem {
+            Exchange = "TSX", PerSharePrice = 10m, RoeConsistencyMinYears = 3, RoeConsistencyWindowYears = 6, RoeConsistencyMinUsableYears = 2,
+            MaxPriceTargetReturnPct = 7.5m,
+        };
+
+        CompanyFullDetailReport report = CompanyFullDetailReport.FromReplyItem(item);
+
+        Assert.Equal(3, report.RoeConsistencyMinYears);
+        Assert.Equal(6, report.RoeConsistencyWindowYears);
+        Assert.Equal(2, report.RoeConsistencyMinUsableYears);
+        Assert.Equal(7.5m, report.MaxPriceTargetReturnPct);
+    }
+
+    [Fact]
+    public void FromReplyItem_WhenTheSettingsAreZeroOrUnset_UsesTheDefaults() {
+        // An older server sends none of them; a target of 0 is no target
+        var olderServer = new GetStocksDataReplyItem { Exchange = "TSX", PerSharePrice = 10m };
+        var zeroTarget = new GetStocksDataReplyItem { Exchange = "TSX", PerSharePrice = 10m, MaxPriceTargetReturnPct = 0m };
+
+        CompanyFullDetailReport report = CompanyFullDetailReport.FromReplyItem(olderServer);
+
+        Assert.Equal(ScoringOptions.DefaultRoeConsistencyMinYears, report.RoeConsistencyMinYears);
+        Assert.Equal(ScoringOptions.DefaultRoeConsistencyWindowYears, report.RoeConsistencyWindowYears);
+        Assert.Equal(ScoringOptions.DefaultRoeConsistencyMinUsableYears, report.RoeConsistencyMinUsableYears);
+        Assert.Equal(ScoringOptions.DefaultMaxPriceTargetReturnPct, report.MaxPriceTargetReturnPct);
+        Assert.Equal(ScoringOptions.DefaultMaxPriceTargetReturnPct, CompanyFullDetailReport.FromReplyItem(zeroTarget).MaxPriceTargetReturnPct);
+    }
 }
