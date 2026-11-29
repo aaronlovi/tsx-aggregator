@@ -23,13 +23,14 @@ internal sealed class SnapshotCommand : ICommand {
     private const string SourceOption = "--source";
     private const string LabelOption = "--label";
     private const string OutOption = "--out";
+    private const string DatabaseOption = "--database";
 
     public string Name => "snapshot";
 
     public string Description => "Compute every company's score and write it to a CSV (read-only)";
 
     public string Usage => $"""
-        Usage: tsx-ops snapshot [--source raw|processed] [--label <name>] [--out <file>] [--connection <string>]
+        Usage: tsx-ops snapshot [--source raw|processed] [--label <name>] [--out <file>] [--database <name>] [--connection <string>]
 
         Computes the {SnapshotRowBuilder.NumChecks}-check score for every listed TSX company with the shared scoring core, at the frozen
         prices from instrument_prices and today's month-end FX rates from scoring_shared.fx_rates, and writes one CSV row per
@@ -39,13 +40,15 @@ internal sealed class SnapshotCommand : ICommand {
           --source processed  Read the reports stored in processed_instrument_reports
           --label <name>      Added to the file name (default: snapshot)
           --out <file>        Output file (default: <repo root>/snapshots/<time>-<git sha>[-dirty]-<label>.csv)
+          --database <name>   Another database on the same server (e.g. a restored copy): the connection string with only
+                              its database replaced
           --connection <str>  Database connection string (default: ConnectionStrings:tsx-scraper from configuration)
 
         Prints the output path to stdout and a summary to stderr.
         """;
 
     public async Task<int> RunAsync(string[] args, OpsContext context, CancellationToken ct) {
-        ParsedArgs parsed = ParsedArgs.Parse(args, [SourceOption, LabelOption, OutOption, ParsedArgs.ConnectionOption], []);
+        ParsedArgs parsed = ParsedArgs.Parse(args, [SourceOption, LabelOption, OutOption, DatabaseOption, ParsedArgs.ConnectionOption], []);
         if (parsed.Positionals.Count > 0)
             throw new UsageException($"Unexpected argument '{parsed.Positionals[0]}'");
 
@@ -55,7 +58,7 @@ internal sealed class SnapshotCommand : ICommand {
             string other => throw new UsageException($"--source must be 'raw' or 'processed', got '{other}'"),
         };
         string label = SanitizeLabel(parsed.Get(LabelOption) ?? "snapshot");
-        string connectionString = context.GetConnectionString(parsed.Get(ParsedArgs.ConnectionOption));
+        string connectionString = context.GetConnectionString(parsed.Get(ParsedArgs.ConnectionOption), parsed.Get(DatabaseOption));
         ILogger logger = context.CreateLogger<SnapshotCommand>();
 
         EvaluationRules rules = context.GetScoringOptions().ToEvaluationRules();

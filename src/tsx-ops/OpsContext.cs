@@ -87,17 +87,27 @@ internal sealed class OpsContext : IDisposable {
     /// The database connection string: <paramref name="overrideValue"/> if given, otherwise ConnectionStrings:tsx-scraper,
     /// with the application name and a command timeout just above the statement timeout.
     /// </summary>
-    public string GetConnectionString(string? overrideValue) {
+    public string GetConnectionString(string? overrideValue) => GetConnectionString(overrideValue, database: null);
+
+    /// <summary>
+    /// As <see cref="GetConnectionString(string?)"/>, with the database replaced by <paramref name="database"/> when given
+    /// (another database on the same server, e.g. a restored copy), so the caller needs no password.
+    /// </summary>
+    public string GetConnectionString(string? overrideValue, string? database) {
         string? configured = overrideValue ?? Configuration.GetConnectionString(ConnectionStringName);
         if (string.IsNullOrWhiteSpace(configured)) {
             throw new UsageException(
                 $"No connection string. Set ConnectionStrings__{ConnectionStringName}, add it to appsettings, or pass --connection.");
         }
+        if (database is not null && string.IsNullOrWhiteSpace(database))
+            throw new UsageException("The database name is empty");
 
         var builder = new NpgsqlConnectionStringBuilder(configured) {
             ApplicationName = ApplicationName,
             CommandTimeout = StatementTimeoutSeconds + 10,
         };
+        if (database is not null)
+            builder.Database = database;
         return builder.ConnectionString;
     }
 
