@@ -83,7 +83,7 @@
       },
       {
         "number": 7,
-        "name": "Lower earnings \u00F7 market cap \u003E 8%",
+        "name": "Lower earnings \u00F7 market cap \u2265 8%",
         "result": "Fail",
         "value": 6.65,
         "unit": "percent",

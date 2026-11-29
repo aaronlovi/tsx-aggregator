@@ -96,8 +96,9 @@ public sealed class FinancialScorecard {
             new(4, "Average net income > 0", Check(NetIncome, v => v > 0), NetIncome, "money"),
             new(5, "Average economic earnings > 0", Check(EconomicEarnings, v => v > 0), EconomicEarnings, "money"),
             new(6, $"Net income ÷ market cap > {MinEarningsYieldPct}%", Check(Yield(NetIncome), v => v > MinEarningsYieldPct), Yield(NetIncome), "percent"),
-            new(7, $"Lower earnings ÷ market cap > {MinLowerEarningsYieldPct}%",
-                Check(Yield(LowerEarnings), v => v > MinLowerEarningsYieldPct), Yield(LowerEarnings), "percent"),
+            // At least 8% (2026-11-29; was more than): the same comparison as the ordinary scorecard's checks 6 and 7
+            new(7, $"Lower earnings ÷ market cap ≥ {MinLowerEarningsYieldPct}%",
+                Check(Yield(LowerEarnings), v => v >= MinLowerEarningsYieldPct), Yield(LowerEarnings), "percent"),
             new(8, $"Net income ÷ market cap < {MaxEarningsYieldPct}%", Check(Yield(NetIncome), v => v < MaxEarningsYieldPct), Yield(NetIncome), "percent"),
             new(9, $"Dividends ÷ lower earnings ≤ {100M * MaxPayout:0}%",
                 LowerEarnings is null ? CheckResult.NotAvailable : LowerEarnings <= 0 ? CheckResult.Fail : Check(Payout, v => v <= MaxPayout),

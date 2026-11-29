@@ -140,8 +140,9 @@ public class FinancialScorecardTests {
 
     [Theory]
     [InlineData(18.74, CheckResult.Pass)]  // 150M / 1,874M = 8.004%
-    [InlineData(18.75, CheckResult.Fail)]  // 8%: not over
-    public void Check7_LowerEarningsYieldOverEightPercent(double price, CheckResult expected) =>
+    [InlineData(18.75, CheckResult.Pass)]  // exactly 8% passes (>= since 2026-11-29, as checks 6 and 7 of the ordinary scorecard)
+    [InlineData(18.76, CheckResult.Fail)]  // 150M / 1,876M = 7.996%
+    public void Check7_LowerEarningsYieldAtLeastEightPercent(double price, CheckResult expected) =>
         _ = CheckOf(Report(price: (decimal)price), 7).Should().Be(expected);
 
     [Theory]
