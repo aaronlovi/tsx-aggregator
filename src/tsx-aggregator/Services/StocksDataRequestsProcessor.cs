@@ -41,6 +41,9 @@ public class StocksDataRequestsProcessor : BackgroundService, IStocksDataRequest
     private readonly IFxRateReader? _fxRates; // null without a database (DbmInMemory): every conversion is then missing
     private readonly TimeProvider _time;
 
+    /// <summary>The wait before the one retry of a failed FX rate read (tests set 0).</summary>
+    internal TimeSpan RateReadRetryDelay { get; init; } = TimeSpan.FromSeconds(1);
+
     /// <summary>What the core's Evaluate needs from a company's stored row besides its reply item.</summary>
     /// <param name="Figures">The stored <see cref="CompanyFigures"/>; null = none readable, shown as rebuilding.</param>
     /// <param name="ReportingCurrencyOverride">reporting_currency_overrides' currency; null = the figures' own.</param>
@@ -141,7 +144,9 @@ public class StocksDataRequestsProcessor : BackgroundService, IStocksDataRequest
                 int numItemsMissingPrices = StockPrices.FillAndDropUnpriced(reply, prices.Data!);
                 _logger.LogInformation("ProcessGetStocksForExchangeRequest - {NumItems} priced, {NumItemsMissingPrices} without a price dropped",
                     reply.StocksData.Count, numItemsMissingPrices);
-                await ScoreItems("ProcessGetStocksForExchangeRequest", reply.StocksData, inputsBySymbol, ct);
+                Result scored = await ScoreItems("ProcessGetStocksForExchangeRequest", reply.StocksData, inputsBySymbol, ct);
+                if (!scored.Success)
+                    reply = new GetStocksDataReply { Success = false, ErrorMessage = scored.ErrMsg };
             } else {
                 reply = new GetStocksDataReply { Success = false, ErrorMessage = prices.ErrMsg };
             }
@@ -191,8 +196,10 @@ public class StocksDataRequestsProcessor : BackgroundService, IStocksDataRequest
                 _logger.LogWarning("ProcessGetStockDetailsRequest - No price");
 
             if (prices.Success && inputs is not null) {
-                await ScoreItems("ProcessGetStockDetailsRequest", [detail],
+                Result scored = await ScoreItems("ProcessGetStockDetailsRequest", [detail],
                     new Dictionary<string, ScoringInputs>(StringComparer.Ordinal) { [detail.InstrumentSymbol] = inputs }, ct);
+                if (!scored.Success)
+                    reply = new GetStocksDetailReply { Success = false, ErrorMessage = scored.ErrMsg };
             }
         }
 
@@ -235,8 +242,9 @@ public class StocksDataRequestsProcessor : BackgroundService, IStocksDataRequest
     /// <summary>
     /// Runs the core's Evaluate for each priced item (Shared Scoring LLD 7, 8): the rates for every currency the items need
     /// come from one month-end snapshot read for today's date. Sets each item's scoring state, and its score when scored.
+    /// A failure when the rates can't be read: the request isn't scored at all (Aaron, 2026-11-29).
     /// </summary>
-    private async Task ScoreItems(string requestName, IReadOnlyList<GetStocksDataReplyItem> items, Dictionary<string, ScoringInputs> inputsBySymbol,
+    private async Task<Result> ScoreItems(string requestName, IReadOnlyList<GetStocksDataReplyItem> items, Dictionary<string, ScoringInputs> inputsBySymbol,
         CancellationToken ct) {
         DateOnly scoringDate = DateOnly.FromDateTime(_time.GetUtcNow().UtcDateTime);
         var currencies = new HashSet<string>(StringComparer.Ordinal);
@@ -245,7 +253,10 @@ public class StocksDataRequestsProcessor : BackgroundService, IStocksDataRequest
             if (inputs.Figures is CompanyFigures figures)
                 ScoringMarket.AddCurrencies(currencies, figures, item.InstrumentSymbol, inputs.ReportingCurrencyOverride);
         }
-        IFxRateSnapshot rates = await LoadRates(requestName, currencies, scoringDate, ct);
+        Result<IFxRateSnapshot> loaded = await LoadRates(requestName, currencies, scoringDate, ct);
+        if (!loaded.Success)
+            return Result.SetFailure(loaded.ErrMsg);
+        IFxRateSnapshot rates = loaded.Data!;
 
         int numScored = 0, numRebuilding = 0, numFailed = 0;
         foreach (GetStocksDataReplyItem item in items) {
@@ -259,6 +270,7 @@ public class StocksDataRequestsProcessor : BackgroundService, IStocksDataRequest
         }
         _logger.LogInformation("{RequestName} - scored {NumScored}, rebuilding {NumRebuilding}, failed {NumFailed}",
             requestName, numScored, numRebuilding, numFailed);
+        return Result.SUCCESS;
     }
 
     /// <summary>One company's verdict; sets <see cref="GetStocksDataReplyItem.Score"/> when scored.</summary>
@@ -282,18 +294,28 @@ public class StocksDataRequestsProcessor : BackgroundService, IStocksDataRequest
     }
 
     /// <summary>
-    /// The month-end rates for <paramref name="currencies"/>. Without a reader (no database), with nothing to read, or when
-    /// the read fails (logged), an empty snapshot: every conversion is then missing and the core marks it FxMissing.
+    /// The month-end rates for <paramref name="currencies"/>. Without a reader (no database) or with nothing to read, an
+    /// empty snapshot: every conversion is then missing and the core marks it FxMissing. A failed read is retried once
+    /// after <see cref="RateReadRetryDelay"/>; a second failure fails, so an outage never passes for missing rates (with
+    /// check 2's USD floor N/A for every company, the scores and the alert would drop across the list).
     /// </summary>
-    private async Task<IFxRateSnapshot> LoadRates(string requestName, HashSet<string> currencies, DateOnly scoringDate, CancellationToken ct) {
-        if (_fxRates is not null && currencies.Count > 0) {
-            FxSnapshotResult snapshot = await _fxRates.LoadForScoringDate([.. currencies], scoringDate, ct);
-            if (snapshot.IsSuccess)
-                return snapshot.Value!;
-            _logger.LogWarning("{RequestName} - FX rates not read, scored without conversions: {ErrorCode} {ErrorMessage}",
+    private async Task<Result<IFxRateSnapshot>> LoadRates(string requestName, HashSet<string> currencies, DateOnly scoringDate, CancellationToken ct) {
+        if (_fxRates is null || currencies.Count == 0)
+            return Result<IFxRateSnapshot>.SetSuccess(FxRateSnapshot.Create(MonthEnd.Target(scoringDate), _rules.MaxFxRateLagDays, []));
+
+        FxSnapshotResult snapshot = await _fxRates.LoadForScoringDate([.. currencies], scoringDate, ct);
+        if (snapshot.IsFailure) {
+            _logger.LogWarning("{RequestName} - FX rates not read, retrying: {ErrorCode} {ErrorMessage}",
                 requestName, snapshot.ErrorCode, snapshot.ErrorMessage);
+            await Task.Delay(RateReadRetryDelay, ct);
+            snapshot = await _fxRates.LoadForScoringDate([.. currencies], scoringDate, ct);
         }
-        return FxRateSnapshot.Create(MonthEnd.Target(scoringDate), _rules.MaxFxRateLagDays, []);
+        if (snapshot.IsFailure) {
+            _logger.LogError("{RequestName} - FX rates not read twice, not scored: {ErrorCode} {ErrorMessage}",
+                requestName, snapshot.ErrorCode, snapshot.ErrorMessage);
+            return Result<IFxRateSnapshot>.SetFailure("FX rates unavailable: " + snapshot.ErrorMessage);
+        }
+        return Result<IFxRateSnapshot>.SetSuccess(snapshot.Value!);
     }
 
     /// <summary>

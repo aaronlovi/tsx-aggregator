@@ -59,7 +59,7 @@ public sealed class StocksDataRequestsProcessorScoringTests : IAsyncLifetime {
         _ = services.AddSingleton<TimeProvider>(new FixedTimeProvider(Now));
         if (withRateReader)
             _ = services.AddSingleton(_fxRates.Object);
-        _processor = new StocksDataRequestsProcessor(services.BuildServiceProvider());
+        _processor = new StocksDataRequestsProcessor(services.BuildServiceProvider()) { RateReadRetryDelay = TimeSpan.Zero };
         await _processor.StartAsync(CancellationToken.None);
         return _processor;
     }
@@ -185,17 +185,56 @@ public sealed class StocksDataRequestsProcessorScoringTests : IAsyncLifetime {
         Assert.Equal(Today, Assert.Single(_rateScoringDates));
     }
 
+    private static readonly FxSnapshotResult ReadFailure = FxSnapshotResult.Failure(ErrorCodes.FxUnavailable, "fx_rates read failed: connection refused");
+
+    private static FxSnapshotResult ReadSuccess() =>
+        FxSnapshotResult.Success(FxRateSnapshot.Create(MonthEnd.Target(Today), 7, [new FxRateRow(RateDate, "USD", "CAD", 1.4m, FxSources.BankOfCanada)]));
+
+    private void RatesReplyInTurn(params FxSnapshotResult[] results) {
+        var sequence = _fxRates.SetupSequence(r => r.LoadForScoringDate(It.IsAny<IReadOnlyList<string>>(), It.IsAny<DateOnly>(), It.IsAny<CancellationToken>()));
+        foreach (FxSnapshotResult result in results)
+            sequence = sequence.ReturnsAsync(result);
+    }
+
+    private void VerifyRateReads(int times) =>
+        _fxRates.Verify(r => r.LoadForScoringDate(It.IsAny<IReadOnlyList<string>>(), It.IsAny<DateOnly>(), It.IsAny<CancellationToken>()),
+            Times.Exactly(times));
+
     [Fact]
-    public async Task StocksRequest_WhenTheRateReadFails_ScoresWithTheRateMissing() {
-        _ = _fxRates.Setup(r => r.LoadForScoringDate(It.IsAny<IReadOnlyList<string>>(), It.IsAny<DateOnly>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(FxSnapshotResult.Failure(ErrorCodes.FxUnavailable, "fx_rates read failed: connection refused"));
+    public async Task StocksRequest_WhenTheRateReadFailsOnce_RetriesAndScoresWithTheRates() {
+        RatesReplyInTurn(ReadFailure, ReadSuccess());
 
         GetStocksDataReplyItem item = await RequestSingle(Dto("HMMC", Report(Figures("USD"))));
 
         Assert.Equal(ScoringState.Scored, item.ScoringState);
-        Assert.True(item.Score.FxMissing);
-        Assert.Null(item.Score.MaxPrice);
-        Assert.Equal("USD", item.Score.DisplayCurrency);
+        Assert.False(item.Score.FxMissing);
+        Assert.Equal(1.4m, (decimal)item.Score.ReportingToPriceUsed.Rate);
+        VerifyRateReads(2);
+    }
+
+    [Fact]
+    public async Task StocksRequest_WhenTheRateReadFailsTwice_RepliesWithAFailureRatherThanScoresWithoutRates() {
+        // A database hiccup would otherwise mark check 2 N/A for every company, and the alert would report false drops.
+        RatesReplyInTurn(ReadFailure, ReadFailure);
+        SetupStocks(Dto("NMR.UN", Report(Figures("CAD"))), Dto("HMMC", Report(Figures("USD"))));
+
+        GetStocksDataReply reply = await RequestStocks();
+
+        Assert.False(reply.Success);
+        Assert.Equal("FX rates unavailable: fx_rates read failed: connection refused", reply.ErrorMessage);
+        Assert.Empty(reply.StocksData);
+        VerifyRateReads(2);
+    }
+
+    [Fact]
+    public async Task DetailsRequest_WhenTheRateReadFailsTwice_RepliesWithAFailure() {
+        RatesReplyInTurn(ReadFailure, ReadFailure);
+
+        GetStocksDetailReply reply = await RequestDetail(Dto("HMMC", Report(Figures("USD"))));
+
+        Assert.False(reply.Success);
+        Assert.Equal("FX rates unavailable: fx_rates read failed: connection refused", reply.ErrorMessage);
+        Assert.Null(reply.StockDetail);
     }
 
     [Fact]
