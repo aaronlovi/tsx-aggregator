@@ -7,10 +7,15 @@ using System.Linq;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using InnoAndLogic.Scoring.Data.Fx;
+using InnoAndLogic.Scoring.Rules.Options;
 using Microsoft.Extensions.Logging;
+using Npgsql;
 using tsx_aggregator.models;
 using tsx_ops.Db;
 using tsx_ops.Snapshots;
+
+using FxSnapshotResult = InnoAndLogic.Scoring.Rules.Common.Result<InnoAndLogic.Scoring.Data.Fx.IFxRateSnapshot>;
 
 namespace tsx_ops.Commands;
 
@@ -26,8 +31,9 @@ internal sealed class SnapshotCommand : ICommand {
     public string Usage => $"""
         Usage: tsx-ops snapshot [--source raw|processed] [--label <name>] [--out <file>] [--connection <string>]
 
-        Computes the {SnapshotRowBuilder.NumChecks}-check score for every listed TSX company with frozen prices from instrument_prices,
-        and writes one CSV row per company. All reads run in one read-only, repeatable-read transaction.
+        Computes the {SnapshotRowBuilder.NumChecks}-check score for every listed TSX company with the shared scoring core, at the frozen
+        prices from instrument_prices and today's month-end FX rates from scoring_shared.fx_rates, and writes one CSV row per
+        company. All reads run in one read-only, repeatable-read transaction; without fx_rates the command fails.
 
           --source raw        Recompute each report from raw data with the current code (default)
           --source processed  Read the reports stored in processed_instrument_reports
@@ -52,19 +58,20 @@ internal sealed class SnapshotCommand : ICommand {
         string connectionString = context.GetConnectionString(parsed.Get(ParsedArgs.ConnectionOption));
         ILogger logger = context.CreateLogger<SnapshotCommand>();
 
-        ScoringOptions scoring = context.GetScoringOptions();
+        EvaluationRules rules = context.GetScoringOptions().ToEvaluationRules();
         var stopwatch = Stopwatch.StartNew();
         logger.LogInformation("Reading {Source} data in a read-only transaction", source.ToString().ToLowerInvariant());
 
         Snapshot snapshot = await OpsDb.RunReadOnlyAsync(connectionString, context.StatementTimeoutSeconds, async (conn, tx, token) => {
             List<SnapshotInstrument> instruments = await SnapshotSource.LoadInstrumentsAsync(conn, tx, token);
+            SnapshotScoring snapshotScoring = await LoadScoringAsync(conn, tx, rules, token);
             if (source == SnapshotSourceKind.Raw) {
                 Dictionary<long, List<CurrentInstrumentRawDataReportDto>> raw = await SnapshotSource.LoadCurrentRawReportsAsync(conn, tx, token);
-                return SnapshotBuilder.FromRaw(instruments, raw, scoring);
+                return SnapshotBuilder.FromRaw(instruments, raw, snapshotScoring);
             }
 
             Dictionary<long, string> processed = await SnapshotSource.LoadProcessedReportsAsync(conn, tx, token);
-            return SnapshotBuilder.FromProcessed(instruments, processed, scoring);
+            return SnapshotBuilder.FromProcessed(instruments, processed, snapshotScoring);
         }, ct);
 
         string outPath = parsed.Get(OutOption) ?? DefaultOutputPath(label);
@@ -78,6 +85,22 @@ internal sealed class SnapshotCommand : ICommand {
         LogSummary(logger, snapshot, stopwatch.Elapsed);
         await context.Output.WriteLineAsync(outPath);
         return ExitCodes.Ok;
+    }
+
+    /// <summary>
+    /// Today's month-end rates, read in the snapshot's transaction so they come from the same point in time as the
+    /// reports. A failed read fails the command rather than scoring every company without rates (as tsx-aggregator does).
+    /// </summary>
+    private static async Task<SnapshotScoring> LoadScoringAsync(NpgsqlConnection conn, NpgsqlTransaction tx, EvaluationRules rules, CancellationToken ct) {
+        DateOnly today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var reader = new FxRateReader(conn, tx, rules.MaxFxRateLagDays);
+        FxSnapshotResult rates = await reader.LoadForScoringDate(SnapshotBuilder.RateCurrencies, today, ct);
+        if (rates.IsFailure) {
+            throw new InvalidOperationException(
+                $"FX rates unavailable ({rates.ErrorCode}: {rates.ErrorMessage}). A database without scoring_shared.fx_rates (a copy "
+                + "from before the shared core) needs them first: start tsx-aggregator on it and run tsx-ops fx-refresh --execute.");
+        }
+        return new SnapshotScoring(rules, rates.Value!, today);
     }
 
     private static void LogSummary(ILogger logger, Snapshot snapshot, TimeSpan elapsed) {

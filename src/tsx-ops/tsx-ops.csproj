@@ -8,6 +8,7 @@
 
   <ItemGroup>
     <PackageReference Include="Grpc.Net.Client" />
+    <PackageReference Include="InnoAndLogic.Scoring.Data" />
     <PackageReference Include="Npgsql" />
   </ItemGroup>
 
