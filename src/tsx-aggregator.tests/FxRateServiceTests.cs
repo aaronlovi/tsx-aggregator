@@ -27,8 +27,11 @@ internal sealed record FxFetchCall(IReadOnlyList<string> Currencies, DateOnly St
 /// <param name="Message">Its formatted text.</param>
 internal sealed record LoggedLine(LogLevel Level, string Message);
 
-/// <summary>A fake FX source: one row per currency for the last day asked, or a failure for a currency in <see cref="Failing"/>.</summary>
-internal sealed class FakeFxFetcher(string source) : IFxRateFetcher {
+/// <summary>
+/// A fake FX source: one row per currency for the last day asked (also one for the first with <paramref name="bothEnds"/>),
+/// or a failure for a currency in <see cref="Failing"/>.
+/// </summary>
+internal sealed class FakeFxFetcher(string source, bool bothEnds = false) : IFxRateFetcher {
     public string Source { get; } = source;
 
     public List<FxFetchCall> Calls { get; } = new();
@@ -42,6 +45,8 @@ internal sealed class FakeFxFetcher(string source) : IFxRateFetcher {
         foreach (string currency in currencies) {
             if (Failing.Contains(currency))
                 return Task.FromResult(Result<IReadOnlyList<FxRateRow>>.Failure(ErrorCodes.FetchFailed, "down"));
+            if (bothEnds)
+                rows.Add(Row(currency, start));
             rows.Add(Row(currency, end));
         }
         return Task.FromResult(Result<IReadOnlyList<FxRateRow>>.Success(rows));
@@ -257,10 +262,10 @@ public sealed class FxRateServiceTests : IAsyncDisposable {
     }
 
     [Fact]
-    public void LogReport_WhenTheRefreshFailedWithoutAReport_LogsAnError() {
+    public void Report_WhenTheRefreshFailedWithoutAReport_LogsAnError() {
         var logger = new ListLogger();
 
-        FxRateService.LogReport(logger, new DateOnly(2026, 11, 19), new DateOnly(2026, 11, 29),
+        FxRefreshLog.Report(logger, new DateOnly(2026, 11, 19), new DateOnly(2026, 11, 29),
             Result<FxRefreshReport>.Failure(ErrorCodes.InvalidInput, "'XX' is not a currency code"));
 
         Assert.True(logger.Has(LogLevel.Error, "refresh 2026-11-19..2026-11-29 failed: 'XX' is not a currency code"));

@@ -44,6 +44,7 @@ dotnet run --project tsx-ops -- events                       # Aggregator event 
 dotnet run --project tsx-ops -- requeue --all --execute       # rebuild processed reports (dry run without --execute)
 dotnet run --project tsx-ops -- merged-reports                # raw reports merged with another before R31 (--execute resets them)
 dotnet run --project tsx-ops -- currency-override show       # reporting-currency overrides where TMX's tag is wrong (set/clear need --execute)
+dotnet run --project tsx-ops -- fx-refresh                   # FX rates into scoring_shared.fx_rates from 2021-09-01 (dry run; --execute; --from/--to/--currencies)
 ```
 
 ### Frontend (Angular)
@@ -112,7 +113,7 @@ Each can be toggled on/off via `HostedServices` in appsettings.json:
 
 ### Operations CLI (tsx-ops/)
 
-Separate executable for operations-support work against a running system, with one subcommand per task (`snapshot`, `diff`, `service`, `events`, `requeue`, `merged-reports`, `priority`, `currency-override`). Add new operational tools as `tsx-ops` commands rather than new executables. Conventions:
+Separate executable for operations-support work against a running system, with one subcommand per task (`snapshot`, `diff`, `service`, `events`, `requeue`, `merged-reports`, `priority`, `currency-override`, `fx-refresh`). Add new operational tools as `tsx-ops` commands rather than new executables. Conventions:
 - Read-only commands run all queries in one `REPEATABLE READ READ ONLY` transaction (`Db/OpsDb.cs`).
 - Never use `DbmService`: its constructor runs migrations.
 - Data goes to stdout or files, logs go to stderr. Exit codes: 0 ok, 1 error, 2 usage.

@@ -29,6 +29,36 @@ service AdminService {
     // Set an instrument's override, or clear it (empty currency). It applies on the next read of the company's report;
     // no rebuild is needed. Without execute it only reports what it would do.
     rpc SetCurrencyOverride(SetCurrencyOverrideRequest) returns (SetCurrencyOverrideReply);
+
+    rpc RefreshFxRates(RefreshFxRatesRequest) returns (RefreshFxRatesReply);
+}
+
+// Fetches FX rates against CAD into scoring_shared.fx_rates with the shared core's refresher (Shared Scoring LLD 14.1,
+// T3c): the Bank of Canada, Frankfurter (ECB) for a currency it fails for. Stored rates are never changed.
+message RefreshFxRatesRequest {
+    string start_date = 1;           // yyyy-MM-dd; empty: 2021-09-01, the backfill start
+    string end_date = 2;             // yyyy-MM-dd; empty: today (UTC)
+    repeated string currencies = 3;  // ISO 4217; empty: the eight both consumers need
+    bool execute = 4;                // False: dry run (fetched, not stored)
+}
+
+message FxCurrencyRefreshResult {
+    string currency = 1;
+    string source = 2;       // boc or frankfurter-ecb; empty: both failed
+    int32 rows_fetched = 3;
+    int32 rows_stored = 4;   // New rows; 0 on a dry run
+    string failure = 5;      // Empty on success
+}
+
+message RefreshFxRatesReply {
+    bool success = 1;        // False when a currency got no rates or wasn't stored; currencies still lists every one
+    string error_message = 2;
+    bool executed = 3;
+    string start_date = 4;   // The range used
+    string end_date = 5;
+    repeated FxCurrencyRefreshResult currencies = 6;
+    int32 rows_fetched = 7;
+    int32 rows_stored = 8;
 }
 
 message GetCurrencyOverridesRequest {}

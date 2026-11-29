@@ -68,7 +68,7 @@ public class AdminServiceTests {
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task GetServiceStatus_FxRatesIsRunningOnlyWhenSwitchedOn(bool fxRuns) {
+    public async Task GetServiceStatus_WhenTheFxSwitchIsSet_ReportsFxRatesRunningOnlyWhenOn(bool fxRuns) {
         var fx = new FakePausableService("FxRates", paused: false);
         AdminSvc svc = new(new IPausableService[] { fx },
             Options.Create(new HostedServicesOptions { RunAggregator = false, RunRawCollector = false, RunFxRateService = fxRuns }),
@@ -76,7 +76,7 @@ public class AdminServiceTests {
 
         GetServiceStatusReply reply = await svc.GetServiceStatus(new GetServiceStatusRequest(), new TestServerCallContext());
 
-        _ = reply.Services.Single().IsRunning.Should().Be(fxRuns);
+        Assert.Equal(fxRuns, Assert.Single(reply.Services).IsRunning);
     }
 
     [Fact]

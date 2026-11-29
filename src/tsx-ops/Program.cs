@@ -21,6 +21,7 @@ public static class Program {
         new MergedReportsCommand(),
         new PriorityCommand(),
         new CurrencyOverrideCommand(),
+        new FxRefreshCommand(),
     ];
 
     public static async Task<int> Main(string[] args) {

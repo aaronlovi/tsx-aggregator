@@ -1,8 +1,23 @@
 using System;
+using System.Globalization;
 
 namespace tsx_aggregator.shared;
 
 public static class Utilities {
+    /// <summary>The ISO 8601 calendar date format, yyyy-MM-dd, used in logs, gRPC fields and options.</summary>
+    public const string IsoDateFormat = "yyyy-MM-dd";
+
+    /// <summary>The date as yyyy-MM-dd, in the invariant culture.</summary>
+    public static string ToIsoDate(DateOnly date) => date.ToString(IsoDateFormat, CultureInfo.InvariantCulture);
+
+    /// <summary>Parses exactly yyyy-MM-dd (surrounding whitespace ignored); false for anything else.</summary>
+    public static bool TryParseIsoDate(string? text, out DateOnly date) {
+        if (text is null) {
+            date = default;
+            return false;
+        }
+        return DateOnly.TryParseExact(text.Trim(), IsoDateFormat, CultureInfo.InvariantCulture, DateTimeStyles.None, out date);
+    }
 
     /// <summary>
     /// Divides, returning null when either operand is null or the denominator is zero.

@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using dbm_persistence;
 using Google.Protobuf.WellKnownTypes;
 using Grpc.Core;
+using InnoAndLogic.Scoring.Data.Fx;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using tsx_aggregator.models;
@@ -26,18 +27,24 @@ internal sealed class AdminSvc : AdminService.AdminServiceBase {
     private readonly IDbmService _dbm;
     private readonly ILogger<AdminSvc> _logger;
     private readonly IEventQueueWaker? _eventQueueWaker;
+    private readonly FxRateRefresher? _fxRefresher;
+    private readonly TimeProvider _time;
 
     public AdminSvc(
         IEnumerable<IPausableService> services,
         IOptions<HostedServicesOptions> hostedServices,
         IDbmService dbm,
         ILogger<AdminSvc> logger,
-        IEventQueueWaker? eventQueueWaker = null) {
+        IEventQueueWaker? eventQueueWaker = null,
+        FxRateRefresher? fxRefresher = null,
+        TimeProvider? time = null) {
 
         _services = services.ToList();
         _dbm = dbm;
         _logger = logger;
         _eventQueueWaker = eventQueueWaker;
+        _fxRefresher = fxRefresher;
+        _time = time ?? TimeProvider.System;
         _aggregatorRuns = hostedServices.Value.RunAggregator ?? false;
 
         HostedServicesOptions options = hostedServices.Value;
@@ -247,6 +254,81 @@ internal sealed class AdminSvc : AdminService.AdminServiceBase {
     /// Sets or clears a listed instrument's reporting-currency override (X1). The currency must be one with a rate, so
     /// the figures can be converted; a reason is required when setting.
     /// </summary>
+    /// <summary>
+    /// Fetches FX rates into scoring_shared.fx_rates with the shared core's refresher (Shared Scoring LLD 14.1, T3c), for
+    /// tsx-ops fx-refresh: a backfill, or a gap the FX service's 10-day lookback missed. Runs here, not in the FX service,
+    /// so it works whether or not that service runs in this process; stored rates are never changed, so a scheduled
+    /// refresh at the same time does no harm. A dry run fetches without storing.
+    /// </summary>
+    public override async Task<RefreshFxRatesReply> RefreshFxRates(RefreshFxRatesRequest request, ServerCallContext context) {
+        if (_fxRefresher is null)
+            return new RefreshFxRatesReply { Success = false, ErrorMessage = "tsx-aggregator runs without a database here: there is no fx_rates table" };
+
+        DateOnly today = DateOnly.FromDateTime(_time.GetUtcNow().UtcDateTime);
+        if (!TryParseOptionalIsoDate(request.StartDate, FxRateRefresher.BackfillStart, out DateOnly start))
+            return new RefreshFxRatesReply { Success = false, ErrorMessage = $"start_date '{request.StartDate}' is not yyyy-MM-dd" };
+        if (!TryParseOptionalIsoDate(request.EndDate, today, out DateOnly end))
+            return new RefreshFxRatesReply { Success = false, ErrorMessage = $"end_date '{request.EndDate}' is not yyyy-MM-dd" };
+        if (start > end)
+            return new RefreshFxRatesReply { Success = false, ErrorMessage = $"start_date {Utilities.ToIsoDate(start)} is after end_date {Utilities.ToIsoDate(end)}" };
+        if (end > today)
+            return new RefreshFxRatesReply { Success = false, ErrorMessage = $"end_date {Utilities.ToIsoDate(end)} is in the future (today is {Utilities.ToIsoDate(today)} UTC)" };
+        IReadOnlyList<string> currencies = request.Currencies.Count == 0 ? FxRateRefresher.DefaultCurrencies : DistinctUpperCase(request.Currencies);
+
+        try {
+            if (request.Execute)
+                _logger.LogWarning("AdminSvc - FX refresh {Start}..{End} for {Currencies}", Utilities.ToIsoDate(start), Utilities.ToIsoDate(end), string.Join(",", currencies));
+            InnoAndLogic.Scoring.Rules.Common.Result<FxRefreshReport> result =
+                await _fxRefresher.Refresh(currencies, start, end, dryRun: !request.Execute, context.CancellationToken);
+            var reply = new RefreshFxRatesReply {
+                Success = result.IsSuccess,
+                ErrorMessage = result.IsSuccess ? string.Empty : result.ErrorMessage,
+                StartDate = Utilities.ToIsoDate(start),
+                EndDate = Utilities.ToIsoDate(end),
+            };
+            if (result.Value is FxRefreshReport report) {
+                reply.Executed = !report.DryRun;
+                reply.RowsFetched = report.RowsFetched;
+                reply.RowsStored = report.RowsStored;
+                foreach (FxCurrencyRefresh currency in report.Currencies) {
+                    reply.Currencies.Add(new FxCurrencyRefreshResult {
+                        Currency = currency.Currency, Source = currency.Source ?? string.Empty, RowsFetched = currency.RowsFetched,
+                        RowsStored = currency.RowsStored, Failure = currency.Failure ?? string.Empty,
+                    });
+                }
+            }
+            if (request.Execute)
+                FxRates.FxRefreshLog.Report(_logger, start, end, result);
+            return reply;
+        } catch (OperationCanceledException) {
+            return new RefreshFxRatesReply { Success = false, ErrorMessage = "Canceled" };
+        } catch (Exception ex) {
+            _logger.LogError(ex, "AdminSvc - RefreshFxRates failed");
+            return new RefreshFxRatesReply { Success = false, ErrorMessage = ex.Message };
+        }
+    }
+
+    /// <summary>An empty field is <paramref name="whenEmpty"/>; anything else must be yyyy-MM-dd.</summary>
+    private static bool TryParseOptionalIsoDate(string text, DateOnly whenEmpty, out DateOnly date) {
+        if (string.IsNullOrWhiteSpace(text)) {
+            date = whenEmpty;
+            return true;
+        }
+        return Utilities.TryParseIsoDate(text, out date);
+    }
+
+    /// <summary>The requested currency codes, trimmed and upper-cased, each once, in the order asked.</summary>
+    private static List<string> DistinctUpperCase(IEnumerable<string> requested) {
+        List<string> currencies = new();
+        HashSet<string> seen = new(StringComparer.Ordinal);
+        foreach (string code in requested) {
+            string currency = code.Trim().ToUpperInvariant();
+            if (seen.Add(currency))
+                currencies.Add(currency);
+        }
+        return currencies;
+    }
+
     public override async Task<SetCurrencyOverrideReply> SetCurrencyOverride(SetCurrencyOverrideRequest request, ServerCallContext context) {
         CancellationToken ct = context.CancellationToken;
         string symbol = request.InstrumentSymbol.Trim().ToUpperInvariant();

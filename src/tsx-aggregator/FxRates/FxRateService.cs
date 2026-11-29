@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Threading;
 using System.Threading.Channels;
 using System.Threading.Tasks;
@@ -123,32 +122,7 @@ internal sealed class FxRateService : BackgroundService, IPausableService {
         DateOnly today = DateOnly.FromDateTime(_time.GetUtcNow().UtcDateTime);
         DateOnly start = today.AddDays(-_lookbackDays);
         Result<FxRefreshReport> result = await _refresher.Refresh(FxRateRefresher.DefaultCurrencies, start, today, dryRun: false, ct);
-        LogReport(_logger, start, today, result);
-    }
-
-    /// <summary>
-    /// One line for the whole refresh, a warning per currency that needed the fallback, and an error when a currency got
-    /// no rates or wasn't stored (so it shows in the deploy menu's error list).
-    /// </summary>
-    internal static void LogReport(ILogger logger, DateOnly start, DateOnly end, Result<FxRefreshReport> result) {
-        string from = start.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-        string to = end.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-        FxRefreshReport? report = result.Value;
-        if (report is null) {
-            logger.LogError("FxRateService - refresh {From}..{To} failed: {Error}", from, to, result.ErrorMessage);
-            return;
-        }
-        List<string> perCurrency = new(report.Currencies.Count);
-        foreach (FxCurrencyRefresh currency in report.Currencies)
-            perCurrency.Add($"{currency.Currency} {currency.Source ?? "none"} {currency.RowsFetched}/{currency.RowsStored}");
-        logger.LogInformation("FxRateService - refresh {From}..{To}: {Fetched} rates fetched, {Stored} new ({PerCurrency})",
-            from, to, report.RowsFetched, report.RowsStored, string.Join(", ", perCurrency));
-        foreach (FxCurrencyRefresh currency in report.Currencies) {
-            if (currency.Source == FxSources.Frankfurter)
-                logger.LogWarning("FxRateService - {Currency} came from Frankfurter: the Bank of Canada failed", currency.Currency);
-        }
-        if (result.IsFailure)
-            logger.LogError("FxRateService - refresh {From}..{To}: {Error}", from, to, result.ErrorMessage);
+        FxRefreshLog.Report(_logger, start, today, result);
     }
 
     private async Task RestorePausedState(CancellationToken ct) {
