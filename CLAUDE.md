@@ -36,7 +36,7 @@ dotnet run --project stock-market-webapi/
 
 # Operations CLI (read-only, safe alongside the running services)
 dotnet run --project tsx-ops -- help
-dotnet run --project tsx-ops -- snapshot --label <name>     # score every company to snapshots/*.csv
+dotnet run --project tsx-ops -- snapshot --label <name>     # score every company to snapshots/*.csv (--source raw|processed)
 dotnet run --project tsx-ops -- diff <a.csv> <b.csv>        # Markdown summary of score changes
 dotnet run --project tsx-ops -- service status               # pausable services (needs tsx-aggregator running)
 dotnet run --project tsx-ops -- service pause RawCollector --execute   # dry run without --execute
@@ -99,15 +99,15 @@ The web API is a thin translation layer: REST requests come in, get forwarded vi
 Each can be toggled on/off via `HostedServices` in appsettings.json:
 
 - **RawCollector** (`Raw/`) -- FSM-based service that scrapes TSX instrument directory and financial reports using PuppeteerSharp. Stores raw data in `instrument_reports` table.
-- **Aggregator** (`Aggregated/`) -- FSM-based service that processes raw financial data into aggregated company reports (cash flow, owner earnings, book value). Writes to `processed_instrument_reports`.
+- **Aggregator** (`Aggregated/`) -- FSM-based service that cleans each company's raw statements (`CompanyReport`: V8–V12b, capex, guards) and stores the shared scoring core's figures (`CompanyReport.ScoringFigures`, from `ScoringInputAdapter` and the core's `Aggregate`) in `processed_instrument_reports`. A report without figures, or with an older figures version, shows as "rebuilding" until a requeue.
 - **QuoteService** (`QuotesService/`) -- Fetches stock prices from Google Sheets every 2 hours and caches them in memory.
 - **SearchService** (`SearchService/`) -- Builds trie data structures from company names and symbols, rebuilt every 5 minutes. Returns up to 5 prefix-match results.
-- **StocksDataRequestsProcessor** (`Services/`) -- Handles incoming gRPC requests.
+- **StocksDataRequestsProcessor** (`Services/`) -- Handles incoming gRPC requests; scores each company with the core's `Evaluate` at its price, with the month-end FX rates (one `fx_rates` read per request) and the currency override, and sends the `ScoreResult` (`scoring_state`, `score`).
 - **FxRateService** (`FxRates/`) -- Every 6 hours (and at start-up) fetches the last 10 days of FX rates against CAD (Bank of Canada; Frankfurter/ECB for a currency it fails for) into `scoring_shared.fx_rates` with the shared core's refresher (`FxRates` settings). Pausable as `FxRates`. Off in appsettings.json, on in the compose stack (`RUN_FX_RATE_SERVICE`).
 
 ### Shared Libraries
 
-- **tsx-aggregator.models** -- DTOs, configuration option classes, report data models (CompanyReport, CashFlowItem, etc.)
+- **tsx-aggregator.models** -- DTOs, configuration option classes, report data models (CompanyReport, CashFlowItem, etc.), the adapter to the shared scoring core (`ScoringInputAdapter`, `ScoringMarket`), and `CompanyFullDetailReport`, the view the web API and alert show over the core's `ScoreResult`
 - **tsx-aggregator.shared** -- Protobuf definitions (`Protos/`), trie data structure, utility classes, Result type
 - **dbm-persistence** -- Database access layer with raw SQL via Npgsql, Evolve migrations
 
@@ -156,7 +156,7 @@ Google Sheets --> QuoteService (prices)       v
 - `Aggregator.GrpcUrl` (stock-market-webapi) -- tsx-aggregator's gRPC address (default `http://localhost:7001`); `run.sh` sets it from `GRPC_PORT`
 - `HostedServices` -- Toggle individual background services
 - `FeatureFlags` -- Feature toggles (e.g., `CheckExistingRawReportUpdates`)
-- `Scoring` -- Check 16 settings: `RoeConsistencyMinYears` (4), `RoeConsistencyWindowYears` (5), `RoeConsistencyMinUsableYears` (3); max price: `MaxPriceTargetReturnPct` (8; checks 6 and 7, the est. returns, pass at or above it since 2026-11-29, so 16/16 means at or below the max buy price); tsx-ops reads the same keys. The shared core converts a company's figures from its reporting currency into its listing currency (CAD, USD for `.U`) at the month-end rate in `scoring_shared.fx_rates` (where TMX's currency tag is wrong, a per-instrument override in `reporting_currency_overrides`, set with `tsx-ops currency-override`: CAD or a currency the FX service fetches). Top-score cutoff is 14 of 16 (`ScoringOptions.TopScoreCutoff`); a company whose newest report is over 18 months old stays off the top list (`StaleReportMonths`, `CompanyFullDetailReport.IsTopScore`); banks, lenders, insurers and investment companies are scored on the financial scorecard instead (V5: `FinancialGroups` maps TMX sector/industry plus symbol exceptions, `FinancialScorecard`, inputs `CompanyReport.Financial`)
+- `Scoring` -- Check 16 settings: `RoeConsistencyMinYears` (4), `RoeConsistencyWindowYears` (5), `RoeConsistencyMinUsableYears` (3); max price: `MaxPriceTargetReturnPct` (8; checks 6 and 7, the est. returns, pass at or above it since 2026-11-29, so 16/16 means at or below the max buy price); tsx-ops reads the same keys. The shared core converts a company's figures from its reporting currency into its listing currency (CAD, USD for `.U`) at the month-end rate in `scoring_shared.fx_rates` (where TMX's currency tag is wrong, a per-instrument override in `reporting_currency_overrides`, set with `tsx-ops currency-override`: CAD or a currency the FX service fetches). Top-score cutoff is 14 of 16 (`ScoringOptions.TopScoreCutoff`); a company whose newest report is over 18 months old stays off the top list (`StaleReportMonths`, `CompanyFullDetailReport.IsTopScore`); banks, lenders, insurers and investment companies are scored on the core's financial scorecard instead (V5: `FinancialGroups` maps TMX sector/industry plus symbol exceptions; `FinancialScorecard` is the page's view of it). The rules themselves (both scorecards, thresholds, the max price) are the shared core's (`InnoAndLogic.Scoring.Rules`), not tsx code
 - `GoogleCredentials` -- Google Sheets API config for price quotes
 
 ## Database
