@@ -9,6 +9,11 @@
     <PackageVersion Include="Evolve" Version="3.2.0" />
     <PackageVersion Include="Npgsql" Version="10.0.1" />
 
+    <!-- Shared scoring core (stocks-scoring-core), from the local packages folder -->
+    <PackageVersion Include="InnoAndLogic.Scoring.Rules" Version="1.0.0" />
+    <PackageVersion Include="InnoAndLogic.Scoring.Data" Version="1.0.0" />
+    <PackageVersion Include="InnoAndLogic.Scoring.TestCases" Version="1.0.0" />
+
     <!-- Google APIs -->
     <PackageVersion Include="Google.Apis.Sheets.v4" Version="1.72.0.3966" />
     <PackageVersion Include="Google.Protobuf" Version="3.33.5" />

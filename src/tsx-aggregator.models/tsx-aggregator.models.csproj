@@ -5,6 +5,10 @@
 	</PropertyGroup>
 
 	<ItemGroup>
+		<PackageReference Include="InnoAndLogic.Scoring.Rules" />
+	</ItemGroup>
+
+	<ItemGroup>
 		<ProjectReference Include="..\tsx-aggregator.shared\tsx-aggregator.shared.csproj" />
 	</ItemGroup>
 

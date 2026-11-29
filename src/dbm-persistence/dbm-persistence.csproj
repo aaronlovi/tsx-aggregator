@@ -14,6 +14,7 @@
 
   <ItemGroup>
     <PackageReference Include="Evolve" />
+    <PackageReference Include="InnoAndLogic.Scoring.Data" />
     <PackageReference Include="Npgsql" />
   </ItemGroup>
 
