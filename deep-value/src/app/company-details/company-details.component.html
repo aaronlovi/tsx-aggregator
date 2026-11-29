@@ -41,7 +41,7 @@
           <th class="mat-header-cell data-table__header">Instrument Name</th>
           <td class="mat-cell data-table__data">{{ companyDetails.instrumentName }}</td>
           <th class="mat-header-cell data-table__header">
-            <span [matTooltip]="'The highest per-share price at which price-to-book is at most 3 and both estimated yearly returns (from cash flow, and from owner earnings: the lower of the average and the latest year) are at least ' + companyDetails.maxPriceTargetReturnPct + '%. Stricter than the 5% of the checks.'">
+            <span [matTooltip]="'The highest per-share price at which price-to-book is at most 3 and both estimated yearly returns (from cash flow, and from owner earnings: the lower of the average and the latest year) are at least ' + companyDetails.maxPriceTargetReturnPct + '%, the same target as the two estimated-return checks: a company that passes them and the price-to-book check is at or below this price.'">
               Max Buy Price
             </span>
           </th>
@@ -138,7 +138,7 @@
         <tr class="mat-row data-table__row--alternating">
           <th class="mat-header-cell data-table__header">
             <span
-              matTooltip="Is next year's expected total return (from cash flow) &gt; 5.0%?">
+              [matTooltip]="'Is next year\'s expected total return (from cash flow) at least ' + companyDetails.maxPriceTargetReturnPct + '%, the max buy price\'s target?'">
               Est. Next Year Total Return Cash Flow Big Enough?
             </span>
           </th>
@@ -148,7 +148,7 @@
           </td>
           <th class="mat-header-cell data-table__header">
             <span
-              matTooltip="Is next year's expected total return (from owner earnings: the lower of the average and the latest year) &gt; 5.0%?">
+              [matTooltip]="'Is next year\'s expected total return (from owner earnings: the lower of the average and the latest year) at least ' + companyDetails.maxPriceTargetReturnPct + '%, the max buy price\'s target?'">
               Est. Next Year Total Return Owner Earnings Big Enough?
             </span>
           </th>

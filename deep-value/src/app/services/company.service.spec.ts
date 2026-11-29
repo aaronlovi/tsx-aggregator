@@ -39,7 +39,7 @@ describe('CompanyService', () => {
     it('uses the score, checks and max price computed by the backend', () => {
         const details = fetchDetails(detailsFixture);
 
-        expect(details.overallScore).toBe(13);
+        expect(details.overallScore).toBe(12);
         expect(details.maxPrice).toBe(15);
         expect(details.percentageUpside).toBe(-40);
         expect(details.doesPassCheck_EstNextYearTotalReturn_CashFlow_BigEnough).toBe('Fail');
@@ -84,7 +84,7 @@ describe('CompanyService', () => {
         expect(details.doesPassCheck_DebtToEquitySmallEnough).toBe('NotAvailable');
         expect(details.didAdjustedRetainedEarningsIncrease).toBe('NotAvailable');
         expect(details.notAvailableCount).toBe(7);
-        expect(details.overallScore).toBe(8);
+        expect(details.overallScore).toBe(7);
     });
 
     it('maps list rows, keeping nulls and the backend percentage upside', () => {

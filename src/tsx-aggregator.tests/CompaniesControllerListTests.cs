@@ -158,19 +158,20 @@ public class CompaniesControllerListTests {
 
     [Fact]
     public async Task GetCompanies_OrdersByScoreThenByTheAverageOfTheTwoReturns() {
-        // Score 16: CF 30% / OE 6% (avg 18), CF 20% / OE 20% (avg 20), CF 10% / OE 34% (avg 22). Sorting by CF alone
-        // or OE alone gives a different order from the average.
+        // Score 16: CF 28% / OE 8% (avg 18), CF 20% / OE 20% (avg 20), CF 10% / OE 34% (avg 22). Sorting by CF alone
+        // or OE alone gives a different order from the average. (OE at least 8%: checks 6 and 7 use the max price's
+        // target since 2026-11-29.)
         // Score 15: avg 8 and avg 20; a 15 with a higher return still comes after every 16.
         SetupStocksData(
             Item("LOW15", 1, netCashFlow: 35_000_000, ownerEarnings: 40_000_000),
-            Item("CF30", netCashFlow: 145_000_000, ownerEarnings: 30_000_000),
+            Item("CF28", netCashFlow: 135_000_000, ownerEarnings: 40_000_000),
             Item("HIGH15", 1, netCashFlow: 95_000_000, ownerEarnings: 100_000_000),
             Item("OE34", netCashFlow: 45_000_000, ownerEarnings: 170_000_000),
             Item("EVEN20", netCashFlow: 95_000_000, ownerEarnings: 100_000_000));
 
         var reports = OkValue<IEnumerable<CompanySummaryReport>>(await Controller.GetCompanies()).ToList();
 
-        _ = reports.Select(r => r.InstrumentSymbol).Should().Equal("OE34", "EVEN20", "CF30", "HIGH15", "LOW15");
+        _ = reports.Select(r => r.InstrumentSymbol).Should().Equal("OE34", "EVEN20", "CF28", "HIGH15", "LOW15");
         _ = reports.Select(r => r.OverallScore).Should().Equal(16, 16, 16, 15, 15);
     }
 

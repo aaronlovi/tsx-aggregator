@@ -50,7 +50,7 @@
   "doesPassCheck_AvgCashFlow_Positive": "Pass",
   "doesPassCheck_AvgOwnerEarningsPositive": "Pass",
   "doesPassCheck_EstNextYearTotalReturn_CashFlow_BigEnough": "Fail",
-  "doesPassCheck_EstNextYeartotalReturn_OwnerEarnings_BigEnough": "Pass",
+  "doesPassCheck_EstNextYeartotalReturn_OwnerEarnings_BigEnough": "Fail",
   "doesPassCheck_EstNextYearTotalReturn_CashFlow_NotTooBig": "Pass",
   "doesPassCheck_EstNextYeartotalReturn_OwnerEarnings_NotTooBig": "Pass",
   "doesPassCheck_DebtToBookRatioSmallEnough": "Pass",
@@ -64,6 +64,6 @@
   "roeOwnerEarningsYearsRequired": 4,
   "doesPassCheck_ROE_FromOwnerEarnings_Consistent": "Pass",
   "doesPassCheck_Overall": false,
-  "overallScore": 13,
+  "overallScore": 12,
   "notAvailableCount": 0
 }

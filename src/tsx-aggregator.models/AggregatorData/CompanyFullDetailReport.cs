@@ -280,10 +280,13 @@ public class CompanyFullDetailReport {
         : CheckWithPositiveDenominator(CurBookValue, CurPriceToBookRatio, ratio => ratio <= 3M);
     public CheckResult DoesPassCheck_AvgCashFlow_Positive => Check(AverageNetCashFlow, value => value > 0);
     public CheckResult DoesPassCheck_AvgOwnerEarningsPositive => Check(AverageOwnerEarnings, value => value > 0);
+    // At least the max price's target return (owner's decision 2026-11-29): with check 3 (P/B at most 3) on the same
+    // terms as the max price, a company that passes all three is at or below its max buy price, so 16/16 means sound
+    // and at the right price. Was more than 5%.
     public CheckResult DoesPassCheck_EstNextYearTotalReturn_CashFlow_BigEnough =>
-        Check(EstimatedNextYearTotalReturnPercentage_FromCashFlow, value => value > 5M);
+        Check(EstimatedNextYearTotalReturnPercentage_FromCashFlow, value => value >= MaxPriceTargetReturnPct);
     public CheckResult DoesPassCheck_EstNextYeartotalReturn_OwnerEarnings_BigEnough =>
-        Check(EstimatedNextYearTotalReturnPercentage_FromOwnerEarnings, value => value > 5M);
+        Check(EstimatedNextYearTotalReturnPercentage_FromOwnerEarnings, value => value >= MaxPriceTargetReturnPct);
     public CheckResult DoesPassCheck_EstNextYearTotalReturn_CashFlow_NotTooBig =>
         Check(EstimatedNextYearTotalReturnPercentage_FromCashFlow, value => value < 40M);
     /// <summary>On the average alone: a weak latest year must not make an average that looks like wrong data pass (V2).</summary>

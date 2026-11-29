@@ -68,10 +68,12 @@ public class CompanyDetailsApiContractTests {
         reportingCurrency: "CAD");
 
     [Fact]
-    public void SampleReport_ScoresThirteen() {
+    public void SampleReport_ScoresTwelve() {
         CompanyFullDetailReport report = SampleReport();
 
-        _ = report.OverallScore.Should().Be(13);
+        // 12 since checks 6 and 7 use the max price's 8% target (2026-11-29; was 13): its owner-earnings return is under 8%
+        _ = report.OverallScore.Should().Be(12);
+        _ = report.DoesPassCheck_EstNextYeartotalReturn_OwnerEarnings_BigEnough.Should().Be(CheckResult.Fail);
         _ = report.RoeOwnerEarningsYearsAbove10.Should().Be(4);
         _ = report.DoesPassCheck_EstNextYearTotalReturn_CashFlow_BigEnough.Should().Be(CheckResult.Fail);
         _ = report.DoesPassCheck_ROE_FromCashFlow_BigEnough.Should().Be(CheckResult.Fail);
@@ -124,7 +126,7 @@ public class CompanyDetailsApiContractTests {
         CompanyFullDetailReport report = MissingDataSampleReport();
 
         _ = report.NotAvailableCount.Should().Be(7);
-        _ = report.OverallScore.Should().Be(8);
+        _ = report.OverallScore.Should().Be(7);
         _ = report.MaxPrice.Should().BeNull();
     }
 

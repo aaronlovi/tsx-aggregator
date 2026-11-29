@@ -192,7 +192,7 @@ describe('CompanyDetailsComponent', () => {
     expect(naCells).toHaveLength(7);
     expect(naCells.every(cell => cell.textContent?.trim() === 'n/a')).toBe(true);
     expect(root.querySelector('.na-count')?.textContent).toContain('(7 n/a)');
-    expect(root.textContent).toContain('8 / 16');
+    expect(root.textContent).toContain('7 / 16');
     // e.g. Max Buy Price and Total Shareholders Equity
     const numericCells = Array.from(root.querySelectorAll('.data-table__data--numeric')).map(cell => cell.textContent?.trim());
     expect(numericCells.filter(text => text === 'n/a').length).toBeGreaterThanOrEqual(10);

@@ -95,6 +95,44 @@ public class CompanyFullDetailReportTests {
         _ = report.PercentageUpside.Should().Be(-99.9M);
     }
 
+    // Checks 6 and 7 use the max price's target return (owner's decision 2026-11-29), so a company that passes them,
+    // and check 3 (P/B at most 3), is at or below its max buy price: 16/16 means sound and at the right price (TCW
+    // was 16/16 at $6.41 with a max buy price of $5.50, its owner-earnings return 6.87%).
+    // Price 10, 100 shares: market cap 1,000; a numerator of 80 is 8%.
+    [Theory]
+    [InlineData(80, 100, true)]   // exactly 8% passes: the max price is set where the return is 8%
+    [InlineData(79, 100, false)]  // 7.9%
+    public void ReturnFromCashFlow_IsCheckedAgainstTheMaxPriceTarget(int netCashFlow, int ownerEarnings, bool passes) {
+        var report = Report(averageNetCashFlow: netCashFlow, averageOwnerEarnings: ownerEarnings, curDividendsPaid: 0M,
+            maxPriceTargetReturnPct: 8M);
+        _ = report.DoesPassCheck_EstNextYearTotalReturn_CashFlow_BigEnough.Should().Be(passes ? CheckResult.Pass : CheckResult.Fail);
+    }
+
+    [Theory]
+    [InlineData(80, true)]
+    [InlineData(79, false)]
+    public void ReturnFromOwnerEarnings_IsCheckedAgainstTheMaxPriceTarget(int ownerEarnings, bool passes) {
+        var report = Report(averageNetCashFlow: 100M, averageOwnerEarnings: ownerEarnings, curDividendsPaid: 0M,
+            maxPriceTargetReturnPct: 8M);
+        _ = report.DoesPassCheck_EstNextYeartotalReturn_OwnerEarnings_BigEnough.Should().Be(passes ? CheckResult.Pass : CheckResult.Fail);
+    }
+
+    [Theory]
+    [InlineData(80, 80, 0)]
+    [InlineData(70, 90, 10)]
+    [InlineData(100, 85, 0)]
+    [InlineData(79, 200, 0)]
+    [InlineData(200, 79, 0)]
+    public void ReturnChecksPassed_ThePriceIsAtOrBelowTheMaxPrice(int netCashFlow, int ownerEarnings, int dividends) {
+        var report = Report(averageNetCashFlow: netCashFlow, averageOwnerEarnings: ownerEarnings, curDividendsPaid: dividends,
+            maxPriceTargetReturnPct: 8M);
+        bool returnsPass = report.DoesPassCheck_EstNextYearTotalReturn_CashFlow_BigEnough == CheckResult.Pass
+            && report.DoesPassCheck_EstNextYeartotalReturn_OwnerEarnings_BigEnough == CheckResult.Pass
+            && report.DoesPassCheck_PriceToBookSmallEnough == CheckResult.Pass;
+
+        _ = (report.MaxPrice >= report.PricePerShare).Should().Be(returnsPass);
+    }
+
     [Fact]
     public void DividendPayer_PassesCashFlowReturnCheck() {
         // 4% before dividends are added back, 6% after.
@@ -464,13 +502,16 @@ public class CompanyFullDetailReportTests {
     }
 
     [Fact]
-    public void Checks_TargetReturn_LeavesThemAt5Percent() {
-        // 6% from owner earnings and 7% from cash flow pass the checks whatever the max price's target.
+    public void Checks_TargetReturn_MovesThemWithTheMaxPrice() {
+        // 6% from owner earnings and 7% from cash flow: they pass at a 5% target and fail at 10% (until 2026-11-29 the
+        // checks stayed at 5% whatever the target; V3)
         CompanyFullDetailReport at5 = Report(averageNetCashFlow: 50M, averageOwnerEarnings: 60M, curDividendsPaid: 20M, maxPriceTargetReturnPct: 5M);
         CompanyFullDetailReport at10 = Report(averageNetCashFlow: 50M, averageOwnerEarnings: 60M, curDividendsPaid: 20M, maxPriceTargetReturnPct: 10M);
 
-        _ = at10.AllChecks.Should().Equal(at5.AllChecks);
-        _ = at10.DoesPassCheck_EstNextYeartotalReturn_OwnerEarnings_BigEnough.Should().Be(CheckResult.Pass);
+        _ = at5.DoesPassCheck_EstNextYearTotalReturn_CashFlow_BigEnough.Should().Be(CheckResult.Pass);
+        _ = at5.DoesPassCheck_EstNextYeartotalReturn_OwnerEarnings_BigEnough.Should().Be(CheckResult.Pass);
+        _ = at10.DoesPassCheck_EstNextYearTotalReturn_CashFlow_BigEnough.Should().Be(CheckResult.Fail);
+        _ = at10.DoesPassCheck_EstNextYeartotalReturn_OwnerEarnings_BigEnough.Should().Be(CheckResult.Fail);
     }
 
     [Fact]
