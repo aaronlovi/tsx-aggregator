@@ -193,7 +193,7 @@ The dev laptop has `RUN_MODE=passive` in `run.local.env` at the repo root (git-i
 
 ## 6. Day to Day
 
-**The menu:** type `tsx` in Ubuntu. It lists every task below by number (status, logs, errors, quote fetches, start/stop, update, pause/resume scraping, event queue, snapshots, rebuild, backup, start-up check). Set it up once:
+**The menu:** type `tsx` in Ubuntu. It lists every task below by number (status with the top-score alert's state, logs, errors, quote fetches, start/stop, update, pause/resume scraping, event queue, snapshots, rebuild, backup, start-up check, priority companies). Three items check a change, numbered after the others: 20 checks a rebuild (waits for the queue, counts the scoring core's rejections, takes a processed and a raw snapshot and compares them, diffs against an earlier snapshot, ends with a block to paste; 14 runs it after a requeue), 21 compares two snapshots (saved as `.diff.md` beside the newer), 22 checks that a backup restores (into a scratch database `restore_check`, counts and a snapshot beside live's, then dropped). Set it up once:
 
 ```bash
 bash ~/dev/tsx-aggregator/deploy/wsl/menu.sh --install-alias && source ~/.bashrc
@@ -209,6 +209,8 @@ The same tasks as commands, for scripts:
 | Stop / start the app | `bash deploy/wsl/stack.sh down` / `up` |
 | Pause or resume scraping | `cd src && dotnet run --project tsx-ops -- service pause RawCollector --execute` |
 | Back up | `docker exec tsx-postgres pg_dump -U postgres -Fc postgres > ~/backups/tsx-$(date +%Y%m%d).dump` |
+| Wait for the event queue | `cd src && dotnet run --project tsx-ops -- events --wait` (exit 1 after `--timeout`, default 600 s) |
+| Snapshot a restored copy | `cd src && dotnet run --project tsx-ops -- snapshot --source processed --database <name>` |
 
 ## 7. Undo
 

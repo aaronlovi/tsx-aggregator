@@ -36,11 +36,11 @@ dotnet run --project stock-market-webapi/
 
 # Operations CLI (read-only, safe alongside the running services)
 dotnet run --project tsx-ops -- help
-dotnet run --project tsx-ops -- snapshot --label <name>     # score every company to snapshots/*.csv (--source raw|processed)
+dotnet run --project tsx-ops -- snapshot --label <name>     # score every company to snapshots/*.csv (--source raw|processed, --database <copy>)
 dotnet run --project tsx-ops -- diff <a.csv> <b.csv>        # Markdown summary of score changes
 dotnet run --project tsx-ops -- service status               # pausable services (needs tsx-aggregator running)
 dotnet run --project tsx-ops -- service pause RawCollector --execute   # dry run without --execute
-dotnet run --project tsx-ops -- events                       # Aggregator event queue: pending/stuck by type
+dotnet run --project tsx-ops -- events                       # Aggregator event queue: pending/stuck by type (--wait until drained)
 dotnet run --project tsx-ops -- requeue --all --execute       # rebuild processed reports (dry run without --execute)
 dotnet run --project tsx-ops -- merged-reports                # raw reports merged with another before R31 (--execute resets them)
 dotnet run --project tsx-ops -- currency-override show       # reporting-currency overrides where TMX's tag is wrong (set/clear need --execute)
