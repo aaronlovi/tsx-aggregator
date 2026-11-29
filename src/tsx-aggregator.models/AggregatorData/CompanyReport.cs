@@ -295,6 +295,7 @@ public class CompanyReport
         // (code review X4, decision 4): a sparse quarter must not make a company look debt-free. Goodwill and
         // intangibles are not filled, because a key missing there is as often a reclassification as a gap.
         (DateOnly Date, RawReportDataMap BalanceSheet)? latestAnnual = LatestCompleteAnnualSet(mostRecentReportDate);
+        TakeOutLumpedMinorityInterest(mostRecentReportDate, mostRecentBalanceSheet, latestAnnual, warnings);
 
         if (mostRecentBalanceSheet.FirstPresent(LongTermDebtKeys) is decimal longTermDebt)
             CurLongTermDebt = longTermDebt;
@@ -319,6 +320,36 @@ public class CompanyReport
             CurRetainedEarnings = mostRecentBalanceSheet["RetainedEarnings"]!.Value;
         else
             warnings.Add("Most recent figures: missing property current RetainedEarnings");
+    }
+
+    /// <summary>
+    /// TMX's interim balance sheets sometimes lump minority interests into StockholdersEquity (Scoring Fixes Plan V14,
+    /// ELF): no MinorityInterest key, and equity equal to TotalEquityGrossMinorityInterest. When the latest complete
+    /// annual sheet splits out a MinorityInterest above <see cref="LumpedMinorityInterestAboveOfEquity"/> of its equity,
+    /// and the interim equity is nearer that sheet's total equity than its common equity, the annual figure comes out of
+    /// the current equity.
+    /// </summary>
+    private const decimal LumpedMinorityInterestAboveOfEquity = 0.02M; // smaller ones are left in (V14: ELF 17%, AIM 9%, ACD 6%)
+
+    private void TakeOutLumpedMinorityInterest(DateOnly mostRecentReportDate, RawReportDataMap balanceSheet, (DateOnly Date, RawReportDataMap BalanceSheet)? latestAnnual, IList<string> warnings)
+    {
+        if (CurTotalShareholdersEquity is not decimal equity
+            || latestAnnual is not (DateOnly annualDate, var annualBalanceSheet)
+            || annualDate == mostRecentReportDate
+            || balanceSheet.HasValue("MinorityInterest")
+            || balanceSheet["TotalEquityGrossMinorityInterest"] is not decimal totalEquity
+            || Math.Abs(totalEquity - equity) >= 1m
+            || annualBalanceSheet["MinorityInterest"] is not decimal minorityInterest
+            || annualBalanceSheet["StockholdersEquity"] is not decimal annualEquity
+            || annualEquity <= 0m
+            || minorityInterest <= LumpedMinorityInterestAboveOfEquity * annualEquity
+            || Math.Abs(equity - (annualEquity + minorityInterest)) >= Math.Abs(equity - annualEquity))
+        {
+            return;
+        }
+
+        CurTotalShareholdersEquity = equity - minorityInterest;
+        warnings.Add($"Most recent figures: current StockholdersEquity less the MinorityInterest of the annual balance sheet of {annualDate} ({minorityInterest})");
     }
 
     /// <summary>
