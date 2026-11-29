@@ -11,6 +11,32 @@ namespace tsx_aggregator.models;
 /// </summary>
 public static class ScoringInputAdapter {
     /// <summary>
+    /// The core's input for an ordinary company (T4): years, annual and current balance sheets, the newest report date.
+    /// The reporting currency is the newest complete set's tag, else <paramref name="listingCurrency"/> (raw reports
+    /// stored before X1 have none, and tsx converted nothing for them). The financial group and its figures come with
+    /// T5 (until then the ordinary scorecard).
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The report wasn't processed.</exception>
+    public static CompanyInput Build(CompanyReport report, string listingCurrency) {
+        RequireProcessed(report);
+        ArgumentException.ThrowIfNullOrWhiteSpace(listingCurrency);
+        string currency = (string.IsNullOrWhiteSpace(report.ReportingCurrency) ? listingCurrency : report.ReportingCurrency).Trim().ToUpperInvariant();
+        return new CompanyInput(
+            CompanyKey: report.Symbol,
+            ReportingCurrency: currency,
+            Group: InnoAndLogic.Scoring.Rules.Common.FinancialGroup.None,
+            ExcludeAociFromEconomicEarnings: false,
+            Years: Years(report),
+            AnnualBalanceSheets: AnnualBalanceSheets(report),
+            LatestBalanceSheet: LatestBalanceSheet(report),
+            NewestReportDate: NewestReportDate(report),
+            FinancialYears: Array.Empty<InnoAndLogic.Scoring.Rules.Input.FinancialYear>(),
+            LatestAnnualTotalAssets: null,
+            LatestAnnualSeparateAccountAssets: null,
+            TangibleEquityIntangibles: null);
+    }
+
+    /// <summary>
     /// Every annual year, newest first (T4a). A year counts for net cash flow when it has a cash change or operating
     /// figures (V9), and then a missing cash change is 0; it counts for owner earnings when it has operating cash flow
     /// or net income (V8). Dividends are passed as Abs (LLD 4.2). Capex per <see cref="ScoringCapex"/> (T4b).
