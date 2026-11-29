@@ -1,5 +1,6 @@
 ﻿using System;
 using EvolveDb;
+using InnoAndLogic.Scoring.Data;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -15,14 +16,19 @@ namespace dbm_persistence;
 /// Migrations are scripts that update the structure of the database,
 /// and are located in the "Migrations" directory.
 /// The connection string and database schema are provided via the application's configuration.
+/// After tsx's own migrations, the shared scoring core's schema (<c>scoring_shared</c>, Shared Scoring LLD 10.1) is
+/// created or upgraded, with its own Evolve changelog. Both runs take Evolve's cluster-mode lock in turn; a second
+/// process migrating at the same time waits for it rather than failing.
 /// </remarks>
 public class DbMigrations {
     private readonly ILogger<DbMigrations> _logger;
+    private readonly ILoggerFactory _loggerFactory;
     private readonly string _connectionString;
     private readonly string _databaseSchema;
 
     public DbMigrations(IServiceProvider svp) {
         _logger = svp.GetRequiredService<ILogger<DbMigrations>>();
+        _loggerFactory = svp.GetRequiredService<ILoggerFactory>();
         IConfiguration config = svp.GetRequiredService<IConfiguration>();
 
         _connectionString = config.GetConnectionString("tsx-scraper") ?? string.Empty;
@@ -45,6 +51,8 @@ public class DbMigrations {
                 EnableClusterMode = true
             };
             evolve.Migrate();
+
+            SharedSchemaMigrations.Up(_loggerFactory, _connectionString);
 
             // Reload types to get proper introspection
             connection.Open();

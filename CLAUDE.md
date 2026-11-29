@@ -74,7 +74,7 @@ cd docker-scripts
 docker-compose up -d   # PostgreSQL on port 5433, pgAdmin on port 8081
 ```
 
-Database migrations run automatically on service startup via Evolve. Migration files are in `src/dbm-persistence/Migrations/`.
+Database migrations run automatically on service startup via Evolve. Migration files are in `src/dbm-persistence/Migrations/`. After tsx's own, the same start-up creates or upgrades the shared scoring core's schema `scoring_shared` (`fx_rates`, its own Evolve changelog; `InnoAndLogic.Scoring.Data`, packages in `src/packages/`, moved to a release with `scripts/update-scoring-core.sh vX.Y.Z`).
 
 ## Build Configuration
 

@@ -75,6 +75,7 @@ public sealed class PostgresTestDatabase : IAsyncLifetime {
         var services = new ServiceCollection();
         _ = services.AddSingleton(config);
         _ = services.AddSingleton(typeof(ILogger<>), typeof(NullLogger<>));
+        _ = services.AddSingleton<ILoggerFactory>(NullLoggerFactory.Instance);
         _ = services.AddSingleton<PostgresExecutor>();
         _ = services.AddSingleton<DbMigrations>();
         _ = services.AddSingleton<IDbmService, DbmService>(); // runs the migrations
