@@ -50,7 +50,7 @@ public interface IDbmService {
     ValueTask<Result> UpdateRawInstrumentReports(RawFinancialsDelta rawFinancialsDelta, CancellationToken ct);
     /// <summary>
     /// After a successful scrape: stamps last_scraped_date, and stores TMX's sector and industry when the scrape had
-    /// them (a null keeps the stored value).
+    /// them (a null keeps the stored value). A changed classification queues a rebuild (T6b).
     /// </summary>
     ValueTask<Result> UpdateInstrumentScrapeResult(long instrumentId, DateTimeOffset lastScrapedDate, string? sector, string? industry, CancellationToken ct);
 
