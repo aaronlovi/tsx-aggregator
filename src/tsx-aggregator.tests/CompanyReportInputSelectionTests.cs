@@ -49,7 +49,6 @@ public class CompanyReportInputSelectionTests {
         _ = Process(report);
 
         _ = report.CurTotalShareholdersEquity.Should().Be(200m);
-        _ = report.OldestRetainedEarnings.Should().Be(10m);
     }
 
     [Fact]
@@ -61,11 +60,10 @@ public class CompanyReportInputSelectionTests {
         _ = Process(report);
 
         _ = report.CurTotalShareholdersEquity.Should().Be(100m);
-        _ = report.OldestRetainedEarnings.Should().Be(20m);
     }
 
     [Fact]
-    public void SameDateAnnualAndQuarter_AnnualWinsForMostRecentAndOldest() {
+    public void SameDateAnnualAndQuarter_AnnualWinsForMostRecent() {
         var report = NewReport();
         AddNonAnnualSet(report, Fy2021, equity: 200m, retainedEarnings: 20m);
         AddAnnualSet(report, Fy2021, equity: 100m, retainedEarnings: 10m);
@@ -73,11 +71,10 @@ public class CompanyReportInputSelectionTests {
         _ = Process(report);
 
         _ = report.CurTotalShareholdersEquity.Should().Be(100m);
-        _ = report.OldestRetainedEarnings.Should().Be(10m);
     }
 
     [Fact]
-    public void MostRecentAndOldest_PickTheLatestAndEarliestOfSeveralQuarters() {
+    public void MostRecent_PicksTheLatestOfSeveralQuarters() {
         var report = NewReport();
         AddNonAnnualSet(report, new DateOnly(2021, 3, 31), equity: 100m, retainedEarnings: 1m);
         AddNonAnnualSet(report, new DateOnly(2021, 6, 30), equity: 200m, retainedEarnings: 2m);
@@ -87,11 +84,10 @@ public class CompanyReportInputSelectionTests {
 
         _ = report.CurTotalShareholdersEquity.Should().Be(300m);
         _ = report.CurRetainedEarnings.Should().Be(3m);
-        _ = report.OldestRetainedEarnings.Should().Be(1m);
     }
 
     [Fact]
-    public void IncompleteSets_AreSkipped_AndOnlyTheOldestSearchWarns() {
+    public void IncompleteSets_AreSkipped_AndWarnedAboutOnce() {
         var report = NewReport();
         // Incomplete annual sets before and after the complete one.
         report.AddAnnualBalanceSheet(Fy2020, CreateRawReport(("StockholdersEquity", 50m), ("RetainedEarnings", 5m)));
@@ -108,7 +104,6 @@ public class CompanyReportInputSelectionTests {
         List<string> warnings = Process(report);
 
         _ = report.CurTotalShareholdersEquity.Should().Be(100m);
-        _ = report.OldestRetainedEarnings.Should().Be(10m);
         _ = warnings.Where(w => w.Contains("but no matching")).Should().Equal(
             $"Non-annual balance sheet for {Q1Fy2021} but no matching cash flow statement",
             $"Non-annual balance sheet for {Q1Fy2021} but no matching income statement",
@@ -118,7 +113,7 @@ public class CompanyReportInputSelectionTests {
     }
 
     [Fact]
-    public void NoCompleteSet_LeavesCurrentAndOldestFiguresUnset() {
+    public void NoCompleteSet_LeavesCurrentFiguresUnset() {
         var report = NewReport();
         report.AddAnnualBalanceSheet(Fy2021, CreateRawReport(("StockholdersEquity", 100m), ("RetainedEarnings", 10m)));
         report.AddAnnualCashFlowStatement(Fy2021, CreateRawReport(("NetIncomeFromContinuingOperations", 10m)));
@@ -127,7 +122,6 @@ public class CompanyReportInputSelectionTests {
 
         _ = report.CurTotalShareholdersEquity.Should().BeNull();
         _ = report.CurRetainedEarnings.Should().BeNull();
-        _ = report.OldestRetainedEarnings.Should().BeNull();
     }
 
     [Fact]
@@ -138,7 +132,7 @@ public class CompanyReportInputSelectionTests {
         annual.AddIncomeStatement(ReportPeriodTypes.Annual, Fy2021, CreateRawReport(("NetIncomeContinuousOperations", 10m)));
         _ = Process(annual);
         _ = annual.CurTotalShareholdersEquity.Should().Be(100m);
-        _ = annual.NumAnnualProcessedCashFlowReports.Should().Be(1);
+        _ = CleanedYears.Count(annual).Should().Be(1);
 
         foreach (ReportPeriodTypes nonAnnualType in new[] { ReportPeriodTypes.Quarterly, ReportPeriodTypes.SemiAnnual }) {
             var report = NewReport();
@@ -147,7 +141,7 @@ public class CompanyReportInputSelectionTests {
             report.AddIncomeStatement(nonAnnualType, Fy2021, CreateRawReport(("NetIncomeContinuousOperations", 10m)));
             _ = Process(report);
             _ = report.CurTotalShareholdersEquity.Should().Be(100m);
-            _ = report.NumAnnualProcessedCashFlowReports.Should().Be(0);
+            _ = CleanedYears.Count(report).Should().Be(0);
         }
 
         var undefined = NewReport();
@@ -156,7 +150,7 @@ public class CompanyReportInputSelectionTests {
         undefined.AddIncomeStatement(ReportPeriodTypes.Undefined, Fy2021, CreateRawReport(("NetIncomeContinuousOperations", 10m)));
         _ = Process(undefined);
         _ = undefined.CurTotalShareholdersEquity.Should().BeNull();
-        _ = undefined.NumAnnualProcessedCashFlowReports.Should().Be(0);
+        _ = CleanedYears.Count(undefined).Should().Be(0);
     }
 
     [Fact]
@@ -175,9 +169,8 @@ public class CompanyReportInputSelectionTests {
         _ = Process(report);
 
         _ = report.CurTotalShareholdersEquity.Should().Be(200m);
-        _ = report.OldestRetainedEarnings.Should().Be(10m);
         // The first annual cash flow has no ChangesInCash, so its net cash flow is 0.
-        _ = report.AverageNetCashFlow.Should().Be(0m);
+        _ = CleanedYears.AverageNetCashFlow(report).Should().Be(0m);
     }
 
     #endregion
@@ -231,7 +224,6 @@ public class CompanyReportInputSelectionTests {
         _ = report.CurGoodwill.Should().Be(0m);
         _ = report.CurIntangibles.Should().Be(0m);
         _ = report.CurLongTermDebt.Should().Be(0m);
-        _ = report.CurBookValue.Should().Be(500m);
         _ = warnings.Should().Contain("TransformMostRecentFinancialReports: missing property current Goodwill");
         _ = warnings.Should().Contain("Most recent figures: missing property current Intangibles");
         _ = warnings.Should().Contain("Most recent figures: missing property current LongTermDebt");
@@ -261,7 +253,7 @@ public class CompanyReportInputSelectionTests {
         _ = Process(report);
 
         // Net issuance 200 - 120 = 80 is taken off the gross cash flow.
-        _ = report.AverageNetCashFlow.Should().Be(20m);
+        _ = CleanedYears.AverageNetCashFlow(report).Should().Be(20m);
     }
 
     [Fact]
@@ -273,7 +265,7 @@ public class CompanyReportInputSelectionTests {
 
         List<string> warnings = Process(report);
 
-        _ = report.AverageNetCashFlow.Should().Be(100m);
+        _ = CleanedYears.AverageNetCashFlow(report).Should().Be(100m);
         _ = warnings.Should().Contain(
             $"Balance sheet(report date: {Fy2021}) missing property 'LongTermDebtAndCapitalLeaseObligation' and 'LongTermDebt'");
         _ = warnings.Should().Contain($"Missing property 'NetIssuanceOfDebt'. Report date: {Fy2021}");
@@ -283,7 +275,7 @@ public class CompanyReportInputSelectionTests {
         var report = NewReport();
         report.AddAnnualCashFlowStatement(Fy2021, CreateRawReport(fields));
         List<string> warnings = Process(report);
-        return (report.AverageNetCashFlow, warnings);
+        return (CleanedYears.AverageNetCashFlow(report), warnings);
     }
 
     [Fact]
@@ -323,7 +315,7 @@ public class CompanyReportInputSelectionTests {
 
         _ = Process(report);
 
-        _ = report.AverageOwnerEarnings.Should().Be(40m);
+        _ = CleanedYears.AverageOwnerEarnings(report).Should().Be(40m);
     }
 
     [Fact]
@@ -334,7 +326,7 @@ public class CompanyReportInputSelectionTests {
 
         List<string> warnings = Process(report);
 
-        _ = report.AverageOwnerEarnings.Should().BeNull("the year has neither net income nor operating cash flow (V8)");
+        _ = CleanedYears.AverageOwnerEarnings(report).Should().BeNull("the year has neither net income nor operating cash flow (V8)");
         _ = warnings.Should().Contain($"Income statement(report date: {Fy2021}) missing property 'NetIncomeContinuousOperations'");
         _ = warnings.Should().Contain($"Missing property 'NetIncomeFromContinuingOperations'. Report date: {Fy2021}");
     }
@@ -348,7 +340,7 @@ public class CompanyReportInputSelectionTests {
 
         List<string> warnings = Process(report);
 
-        _ = report.AverageOwnerEarnings.Should().Be(100m);
+        _ = CleanedYears.AverageOwnerEarnings(report).Should().Be(100m);
         _ = warnings.Should().Contain($"Balance sheet(report date: {Fy2021}) missing property 'CurrentAssets'");
         _ = warnings.Should().Contain($"Balance sheet(report date: {Fy2021}) missing property 'CurrentLiabilities'");
         _ = warnings.Should().Contain($"Missing property 'ChangeInWorkingCapital'. Report date: {Fy2021}");

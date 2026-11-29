@@ -21,10 +21,12 @@ public class ScoringInputAdapterGuardTests {
 
     private static CompanyReport NewReport() => new("FIN", "Financial Co", "TSX", Shares);
 
-    /// <summary>A full annual set, as FinancialInputsTests builds it.</summary>
+    /// <summary>A full annual set: net income to common agreeing with EPS × shares, equity, dividends, common issuance.</summary>
     private static void AddYear(CompanyReport report, DateOnly date, decimal equity, decimal netIncome = 100m, decimal dividends = 40m,
-        decimal issued = 0m, decimal shares = Shares, decimal? aoci = null, decimal intangibles = 0m, decimal saleGains = 0m) {
-        RawReportDataMap sheet = CreateRawReport(("StockholdersEquity", equity), ("TotalAssets", 10_000m), ("OtherIntangibleAssets", intangibles));
+        decimal issued = 0m, decimal shares = Shares, decimal? aoci = null, decimal intangibles = 0m, decimal saleGains = 0m,
+        decimal preferred = 0m) {
+        RawReportDataMap sheet = CreateRawReport(("StockholdersEquity", equity), ("TotalAssets", 10_000m), ("OtherIntangibleAssets", intangibles),
+            ("PreferredStock", preferred));
         if (aoci is decimal a)
             sheet["GainsLossesNotAffectingRetainedEarnings"] = a;
         report.AddAnnualBalanceSheet(date, sheet);
@@ -119,6 +121,72 @@ public class ScoringInputAdapterGuardTests {
         AddYear(report, Fy2022, equity: 1_100m, dividends: 40m, issued: 300m, aoci: 25m);
 
         Assert.Equal(140m, YearOf(Build(report, TsxFinancialGroup.Insurer), Fy2022).EconomicEarningsOverride);
+    }
+
+    [Theory]
+    [InlineData(0, 200, 140)]   // preferred in the closing year only: a gap in the data, not left out of book per share
+    [InlineData(100, 200, 40)]  // in both: book per share 9 -> 9, + 40 of dividends
+    public void Build_WhenAShareCountGuardMeetsPreferredShares_LeavesThemOutOnlyWhenBothSheetsHaveThem(
+        int openingPreferred, int closingPreferred, int expected) {
+        CompanyReport report = NewReport();
+        AddYear(report, Fy2021, equity: 1_000m, preferred: openingPreferred);
+        AddYear(report, Fy2022, equity: 1_100m, dividends: 40m, issued: 300m, preferred: closingPreferred);
+
+        Assert.Equal(expected, YearOf(Build(report, TsxFinancialGroup.Insurer), Fy2022).EconomicEarningsOverride);
+    }
+
+    [Theory]
+    [InlineData(330, true)]
+    [InlineData(400, true)]
+    [InlineData(401, false)] // no opening sheet: no guard
+    public void Build_WhenTheOpeningSheetIsAYearEarlier_GuardsUpTo400Days(int days, bool guarded) {
+        // Under 330 days the closing year's cash-flow statement does not count at all (V12)
+        CompanyReport report = NewReport();
+        DateOnly closing = Fy2021.AddDays(days);
+        AddYear(report, Fy2021, equity: 1_000m);
+        AddYear(report, closing, equity: 1_100m, issued: 300m);
+
+        Assert.Equal(guarded, YearOf(Build(report, TsxFinancialGroup.Insurer), closing).HasEconomicEarningsOverride);
+    }
+
+    [Fact]
+    public void Build_WhenSeveralSheetsAreAYearOrMoreEarlier_TakesTheLatestAsTheOpening() {
+        // 2020's sheet is two years before 2022's, too old to be its opening; 2021's is the one.
+        CompanyReport report = NewReport();
+        AddYear(report, new DateOnly(2020, 12, 31), equity: 500m);
+        AddYear(report, Fy2021, equity: 1_000m);
+        AddYear(report, Fy2022, equity: 1_100m, dividends: 40m, issued: 300m);
+
+        Assert.Equal(140m, YearOf(Build(report, TsxFinancialGroup.Insurer), Fy2022).EconomicEarningsOverride);
+    }
+
+    [Fact]
+    public void Build_WhenASheetIsLessThanAYearEarlier_PassesItOverForTheOpening() {
+        // Another company's sheet (IMG): with it as the opening, book per share would fall from 90 to 11.
+        CompanyReport report = NewReport();
+        AddYear(report, Fy2021, equity: 1_000m);
+        report.AddAnnualBalanceSheet(Fy2022.AddDays(-120), CreateRawReport(("StockholdersEquity", 9_000m)));
+        AddYear(report, Fy2022, equity: 1_100m, dividends: 40m, issued: 300m);
+
+        Assert.Equal(140m, YearOf(Build(report, TsxFinancialGroup.Insurer), Fy2022).EconomicEarningsOverride);
+    }
+
+    [Fact]
+    public void Build_WhenAYearsCashFlowStatementDoesNotCount_GuardsNeitherItNorTheOldestYear() {
+        // V12: another company's statements 120 days after the year end; the oldest year has no opening.
+        CompanyReport report = NewReport();
+        AddYear(report, Fy2021, equity: 1_000m, issued: 300m);
+        AddYear(report, Fy2021.AddDays(120), equity: 9_000m, issued: 5_000m);
+        AddYear(report, Fy2022, equity: 1_100m, dividends: 40m, issued: 300m);
+
+        CompanyInput input = Build(report, TsxFinancialGroup.Insurer);
+
+        var overridden = new List<DateOnly>();
+        foreach (CoreFinancialYear year in input.FinancialYears) {
+            if (year.HasEconomicEarningsOverride)
+                overridden.Add(year.YearEnd);
+        }
+        Assert.Equal([Fy2022], overridden);
     }
 
     [Theory]

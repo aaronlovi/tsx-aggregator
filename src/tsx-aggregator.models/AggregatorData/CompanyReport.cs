@@ -37,13 +37,8 @@ public class CompanyReport
     // (X3). Also the current debt taken out of working capital.
     internal static readonly string[] ShortTermDebtKeys = ["CurrentDebtAndCapitalLeaseObligation", "CurrentDebt"];
 
-    // The newest annual cash-flow statement is the latest year only if the company's newest report is at most this much
-    // newer: a year, and the time an annual report takes. Beyond that an annual statement is missing (V2).
-    private const int MaxDaysFromLatestYearToNewestReport = 460;
-
-    // Dates of the report sets the current and oldest balance sheet figures come from.
+    // The date of the report set the current balance sheet figures come from.
     private DateOnly? _mostRecentReportDate;
-    private DateOnly? _oldestReportDate;
 
     public CompanyReport(string symbol, string name, string exchange, long curNumShares)
     {
@@ -80,69 +75,15 @@ public class CompanyReport
     public decimal CurLongTermDebt { get; set; }
     /// <summary>Debt due within a year, leases included when the long-term figure includes them (X3); 0 when the sheets have none.</summary>
     public decimal CurShortTermDebt { get; set; }
-    /// <summary>From the most recent annual cash flow; null when there is none, 0 when it has no dividends key.</summary>
-    public decimal? CurDividendsPaid { get; set; }
     public decimal? CurRetainedEarnings { get; set; }
     /// <summary>
     /// True when CurRetainedEarnings isn't from the most recent balance sheet (which lacks it) but estimated from the
     /// nearest earlier one with net income - dividends (decision 23).
     /// </summary>
     public bool CurRetainedEarningsEstimated { get; private set; }
-    /// <summary>Null when the current retained earnings are missing.</summary>
-    public decimal? CurAdjustedRetainedEarnings { get; set; }
-    public decimal? OldestRetainedEarnings { get; set; }
-    /// <summary>True when OldestRetainedEarnings is estimated back from the next balance sheet that has it (decision 23).</summary>
-    public bool OldestRetainedEarningsEstimated { get; private set; }
-    /// <summary>Equity less goodwill and intangibles; null when equity is missing.</summary>
-    public decimal? CurBookValue => CurTotalShareholdersEquity - (CurGoodwill + CurIntangibles);
-    /// <summary>Nearly empty statements are left out (V9). Null when no annual cash flow statement is left.</summary>
-    public decimal? AverageNetCashFlow => AverageOverNetCashFlowYears(item => item.NetCashFlow);
-    /// <summary>
-    /// Dividends averaged over the same annual statements as <see cref="AverageNetCashFlow"/>, which is after dividends:
-    /// the add-back for the est. return from cash flow (R94). Null when no annual cash flow statement is left.
-    /// </summary>
-    public decimal? AverageDividendsPaid => AverageOverNetCashFlowYears(item => item.DividendsPaid);
-    /// <summary>
-    /// Years without capex data are left out (decision 15). Null when no year is left, or there are no annual
-    /// cash flow statements.
-    /// </summary>
-    public decimal? AverageOwnerEarnings
-    {
-        get
-        {
-            List<CashFlowItem> usableItems = [.. _annualProcessedCashFlowItems.Values.Where(item => item.IsUsableForOwnerEarnings)];
-            return usableItems.Count == 0 ? null : usableItems.Sum(item => item.OwnerEarnings) / usableItems.Count;
-        }
-    }
-    /// <summary>
-    /// Owner earnings of the newest annual statement; null when they can't stand for the latest year (V2, see
-    /// <see cref="CalcLatestYear"/>).
-    /// </summary>
-    public decimal? LatestOwnerEarnings { get; private set; }
-    /// <summary>
-    /// Net cash flow of the newest annual statement, for display next to the average (V6); null under the same rules as
-    /// <see cref="LatestOwnerEarnings"/>, except that it needs no capex.
-    /// </summary>
-    public decimal? LatestNetCashFlow { get; private set; }
-    public int NumAnnualProcessedCashFlowReports => _annualProcessedCashFlowItems.Count;
-    // Return on equity inputs (B11, decisions 8 and 24): a numerator sum and an equity sum per ROE, so the checks can
-    // fail a non-positive equity. Null when there is no figure to use.
-    /// <summary>Net cash flow + dividends over the ROE years (pre-dividend, like owner earnings).</summary>
-    public decimal? RoeCashFlowNumerator { get; private set; }
-    /// <summary>Equity the <see cref="RoeCashFlowNumerator"/> years were earned on.</summary>
-    public decimal? RoeCashFlowEquity { get; private set; }
-    /// <summary>Owner earnings over the ROE years that count for owner earnings (decision 15).</summary>
-    public decimal? RoeOwnerEarningsNumerator { get; private set; }
-    /// <summary>Equity the <see cref="RoeOwnerEarningsNumerator"/> years were earned on.</summary>
-    public decimal? RoeOwnerEarningsEquity { get; private set; }
-    /// <summary>
-    /// ROE (OE) of each year with closing equity that counts for owner earnings, most recent first: the years
-    /// behind check 16 (C16, decision 28).
-    /// </summary>
-    public IReadOnlyList<AnnualReturnOnEquity> RoeOwnerEarningsByYear { get; private set; } = [];
     /// <summary>
     /// The shared scoring core's figures (Shared Scoring LLD 6.8), stored with the processed report from T6; null when the
-    /// core rejected the input, and absent in reports stored before. Until T11 the old fields stay beside them.
+    /// core rejected the input, and absent in reports stored before.
     /// </summary>
     public InnoAndLogic.Scoring.Rules.Aggregation.CompanyFigures? ScoringFigures { get; set; }
 
@@ -157,8 +98,6 @@ public class CompanyReport
             ? JsonSerializer.Deserialize<InnoAndLogic.Scoring.Rules.Aggregation.CompanyFigures>(figures)
             : null;
     }
-    /// <summary>The inputs of the financial scorecard (V5); null without annual balance sheets.</summary>
-    public FinancialInputs? Financial { get; private set; }
     [JsonIgnore] public string ToShortString => $"{Symbol}/{Name}";
 
     #endregion
@@ -186,13 +125,9 @@ public class CompanyReport
     {
         RemoveAnnualSetsReplacedAtTheUsualYearEnd();
         RemoveAnnualSheetsWithImplausibleEquity(warnings);
-        TransformOldestFinancialReports(warnings);
         TransformMostRecentFinancialReports(warnings);
         TransformRawFinancialReports(warnings);
-        TransformMostRecentAnnualDividends();
-        CalcReturnOnEquityInputs();
-        CalcLatestYear();
-        CalcFinancialInputs();
+        CalcEconomicEarningsGuards();
         IsProcessed = true;
     }
 
@@ -255,29 +190,6 @@ public class CompanyReport
     #endregion
 
     #region PRIVATE HELPER METHODS
-
-    private decimal? AverageOverNetCashFlowYears(Func<CashFlowItem, decimal> valueOf)
-    {
-        List<CashFlowItem> usableItems = [.. _annualProcessedCashFlowItems.Values.Where(item => item.IsUsableForNetCashFlow)];
-        return usableItems.Count == 0 ? null : usableItems.Sum(valueOf) / usableItems.Count;
-    }
-
-    private void TransformOldestFinancialReports(IList<string> warnings)
-    {
-        // The earliest complete report set; an annual set wins a tie with a non-annual one. Every balance sheet
-        // without a matching cash flow or income statement is warned about.
-        if (FindReportSet((candidate, pick) => candidate <= pick, warnings) is not (DateOnly oldestReportDate, var oldestBalanceSheet)
-            || oldestReportDate == DateOnly.MaxValue) // The old loops' "none found" sentinel, kept as it was
-        {
-            return;
-        }
-
-        _oldestReportDate = oldestReportDate;
-        if (oldestBalanceSheet.HasValue("RetainedEarnings"))
-            OldestRetainedEarnings = oldestBalanceSheet["RetainedEarnings"]!.Value;
-        else
-            LogMissingPropertyWarning(oldestReportDate, "RetainedEarnings", warnings);
-    }
 
     /// <summary>
     /// The complete report set (a balance sheet with a cash flow and an income statement of the same date) that
@@ -350,23 +262,11 @@ public class CompanyReport
             _ => null,
         };
 
-    /// <summary>
-    /// Current dividends come from the most recent annual cash flow statement that counts (V12), so they cover a full year like the
-    /// annual averages they are combined with. Quarterly dividend figures are unreliable (decision 18). 0 when that
-    /// statement has no CashDividendsPaid.
-    /// </summary>
-    private void TransformMostRecentAnnualDividends()
-    {
-        if (_annualProcessedCashFlowItems.Count == 0)
-            return;
-
-        CurDividendsPaid = _annualProcessedCashFlowItems.Values.Last().DividendsPaid;
-    }
-
     private void TransformMostRecentFinancialReports(IList<string> warnings)
     {
-        // The latest complete report set; an annual set wins a tie with a non-annual one.
-        if (FindReportSet((candidate, pick) => candidate >= pick, warnings: null) is not (DateOnly mostRecentReportDate, var mostRecentBalanceSheet)
+        // The latest complete report set; an annual set wins a tie with a non-annual one. Every balance sheet without a
+        // matching cash flow or income statement is warned about.
+        if (FindReportSet((candidate, pick) => candidate >= pick, warnings) is not (DateOnly mostRecentReportDate, var mostRecentBalanceSheet)
             || mostRecentReportDate == DateOnly.MinValue) // The old loops' "none found" sentinel, kept as it was
         {
             return;
@@ -547,122 +447,6 @@ public class CompanyReport
         UseCapExFiledAsInvestments();
         LimitPPESalesToTheMedianYear();
         EstimateMissingRetainedEarnings();
-
-        // Only the statements that count (V12), so another company's or a duplicated statement adds nothing. Only years
-        // after the oldest balance sheet, up to the current one, are added back: dividends and buybacks on or before the
-        // oldest snapshot are already in OldestRetainedEarnings (review P8), and later ones are not in
-        // CurRetainedEarnings. The same window as EstimateMissingRetainedEarnings.
-        decimal addBacks = 0;
-        foreach ((DateOnly reportDate, CashFlowItem item) in _annualProcessedCashFlowItems)
-        {
-            bool inAdjustmentWindow = (_oldestReportDate is not DateOnly oldest || reportDate > oldest)
-                && (_mostRecentReportDate is not DateOnly current || reportDate <= current);
-            if (inAdjustmentWindow)
-                addBacks += item.DividendsPaid - item.NetIssuanceOfStock - item.NetIssuanceOfPreferredStock;
-        }
-        CurAdjustedRetainedEarnings = CurRetainedEarnings + addBacks;
-    }
-
-    /// <summary>
-    /// Return on equity over matched annual years (B11, decisions 8 and 24): Σ numerator / Σ average equity, where a
-    /// year's average equity is the mean of its opening and closing annual equity. Annual balance sheets only.
-    /// ROE (CF) uses net cash flow + dividends in the years that count for them (V9); ROE (OE) owner earnings in the years that count for them.
-    /// </summary>
-    private void CalcReturnOnEquityInputs()
-    {
-        (RoeCashFlowNumerator, RoeCashFlowEquity) =
-            CalcReturnOnEquityInputs(item => item.IsUsableForNetCashFlow, item => item.NetCashFlow + item.DividendsPaid);
-        (RoeOwnerEarningsNumerator, RoeOwnerEarningsEquity) =
-            CalcReturnOnEquityInputs(item => item.IsUsableForOwnerEarnings, item => item.OwnerEarnings);
-        RoeOwnerEarningsByYear = [.. MatchedRoeYears(item => item.IsUsableForOwnerEarnings)
-            .Select(y => new AnnualReturnOnEquity(y.Date, y.AverageEquity > 0 ? y.Item.OwnerEarnings / y.AverageEquity : null))
-            .Reverse()];
-    }
-
-    /// <summary>
-    /// The figures of the newest annual cash-flow statement that is a full year after the one before (V12). Null when it is
-    /// old; owner earnings also when the statement doesn't count for them, and net cash flow when the statement is nearly
-    /// empty. The year before is not used in its place: it would not be recent (V2, V6).
-    /// </summary>
-    private void CalcLatestYear()
-    {
-        if (_annualProcessedCashFlowItems.Count == 0)
-            return;
-
-        (DateOnly latest, CashFlowItem item) = _annualProcessedCashFlowItems.Last();
-        IEnumerable<SortedDictionary<DateOnly, RawReportDataMap>> otherReports = [
-            _annualRawIncomeStatements, _annualRawBalanceSheets,
-            _nonAnnualRawCashFlowReports, _nonAnnualRawIncomeStatements, _nonAnnualRawBalanceSheets];
-        bool isOld = otherReports.Any(reports => reports.Count > 0
-            && reports.Keys.Last().DayNumber - latest.DayNumber > MaxDaysFromLatestYearToNewestReport);
-        if (isOld)
-            return;
-
-        if (item.IsUsableForOwnerEarnings)
-            LatestOwnerEarnings = item.OwnerEarnings;
-        if (item.HasOperatingFigures)
-            LatestNetCashFlow = item.NetCashFlow;
-    }
-
-    private (decimal? Numerator, decimal? Equity) CalcReturnOnEquityInputs(
-        Func<CashFlowItem, bool> isRoeYear, Func<CashFlowItem, decimal> numeratorOf)
-    {
-        List<KeyValuePair<DateOnly, CashFlowItem>> years = [.. _annualProcessedCashFlowItems.Where(kv => isRoeYear(kv.Value))];
-        if (years.Count == 0)
-            return (null, null);
-
-        decimal numeratorSum = 0;
-        decimal equitySum = 0;
-        int matchedYears = 0;
-        foreach ((_, CashFlowItem item, decimal averageEquity) in MatchedRoeYears(isRoeYear))
-        {
-            numeratorSum += numeratorOf(item);
-            equitySum += averageEquity;
-            matchedYears++;
-        }
-
-        if (matchedYears >= 2)
-            return (numeratorSum, equitySum);
-
-        // Fewer than 2 usable years: the average over all the ROE's years / the latest annual equity.
-        RawReportDataMap? latestWithEquity = _annualRawBalanceSheets.Values.LastOrDefault(bs => bs.HasValue("StockholdersEquity"));
-        if (latestWithEquity is null)
-            return (null, null);
-        return (years.Average(kv => numeratorOf(kv.Value)), latestWithEquity["StockholdersEquity"]);
-    }
-
-    /// <summary>
-    /// The ROE years, oldest first (B11, decision 24): annual cash flow years that pass <paramref name="isRoeYear"/>
-    /// and have closing equity. A year's average equity is the mean of its opening and closing annual equity; the
-    /// opening is the latest annual balance sheet at least <see cref="MinDaysBetweenAnnualBalanceSheets"/> days earlier, and counts
-    /// only if it is at most <see cref="MaxDaysBetweenAnnualBalanceSheets"/> days earlier and has equity.
-    /// </summary>
-    private IEnumerable<(DateOnly Date, CashFlowItem Item, decimal AverageEquity)> MatchedRoeYears(Func<CashFlowItem, bool> isRoeYear)
-    {
-        foreach ((DateOnly date, CashFlowItem item) in _annualProcessedCashFlowItems)
-        {
-            if (!isRoeYear(item))
-                continue;
-
-            // A year without closing equity is skipped.
-            if (!_annualRawBalanceSheets.TryGetValue(date, out RawReportDataMap? closingSheet)
-                || closingSheet["StockholdersEquity"] is not decimal closing)
-            {
-                continue;
-            }
-
-            // A sheet less than a year earlier is passed over: another company's or an interim one (IMG, V12).
-            KeyValuePair<DateOnly, RawReportDataMap> opening = _annualRawBalanceSheets
-                .LastOrDefault(kv => date.DayNumber - kv.Key.DayNumber >= MinDaysBetweenAnnualBalanceSheets);
-            int daysBetween = date.DayNumber - opening.Key.DayNumber;
-            decimal averageEquity = opening.Value is not null
-                && daysBetween is >= MinDaysBetweenAnnualBalanceSheets and <= MaxDaysBetweenAnnualBalanceSheets
-                && opening.Value["StockholdersEquity"] is decimal openingEquity
-                    ? (openingEquity + closing) / 2
-                    : closing;
-
-            yield return (date, item, averageEquity);
-        }
     }
 
     // V5 data guards, each found in a trace on the dev copy (2026-11-23, "TSX Scoring Model Improvements" 2.5).
@@ -674,65 +458,50 @@ public class CompanyReport
     private const decimal GainsAtMostOfNetIncome = 0.75M;    // above: not a gain on a sale (GWO, IAG, SFC)
 
     /// <summary>
-    /// V5: the financial scorecard's inputs, one year per annual balance sheet with an income statement and a cash-flow
-    /// statement that counts (V12). A year's opening is the latest sheet at least a year earlier, used up to 400 days.
+    /// V5's economic-earnings guards (W-14), for the shared core as overrides: one check per annual balance sheet with an
+    /// income statement and a cash-flow statement that counts (V12), and an opening sheet with equity. A year's opening is
+    /// the latest sheet at least <see cref="MinDaysBetweenAnnualBalanceSheets"/> days earlier, used up to
+    /// <see cref="MaxDaysBetweenAnnualBalanceSheets"/> days.
     /// </summary>
-    private void CalcFinancialInputs()
+    private void CalcEconomicEarningsGuards()
     {
-        if (_annualRawBalanceSheets.Count == 0)
-            return;
-
-        var years = new List<FinancialYear>();
         foreach ((DateOnly date, RawReportDataMap sheet) in _annualRawBalanceSheets)
         {
             if (!_annualProcessedCashFlowItems.ContainsKey(date)
                 || !_annualRawIncomeStatements.TryGetValue(date, out RawReportDataMap? income)
-                || !_annualRawCashFlowReports.TryGetValue(date, out RawReportDataMap? cash))
+                || !_annualRawCashFlowReports.TryGetValue(date, out RawReportDataMap? cash)
+                || OpeningSheet(date) is not DatedSheet opening
+                || opening.Sheet["StockholdersEquity"] is not decimal openingEquity
+                || sheet["StockholdersEquity"] is not decimal closingEquity)
             {
                 continue;
             }
 
-            KeyValuePair<DateOnly, RawReportDataMap> openingSheet = _annualRawBalanceSheets
-                .LastOrDefault(kv => date.DayNumber - kv.Key.DayNumber >= MinDaysBetweenAnnualBalanceSheets);
-            RawReportDataMap? opening = openingSheet.Value is not null
-                && date.DayNumber - openingSheet.Key.DayNumber <= MaxDaysBetweenAnnualBalanceSheets ? openingSheet.Value : null;
-            RawReportDataMap? openingIncome = opening is not null
-                && _annualRawIncomeStatements.TryGetValue(openingSheet.Key, out RawReportDataMap? oi) ? oi : null;
-
-            decimal? netIncome = ReconcileNetIncome(income, cash);
-            decimal dividends = CommonDividendsOf(cash);
-            decimal? economic = null;
-            decimal? averageEquity = null;
-            if (opening?["StockholdersEquity"] is decimal openingEquity && sheet["StockholdersEquity"] is decimal closingEquity)
+            RawReportDataMap? openingIncome = _annualRawIncomeStatements.TryGetValue(opening.Date, out RawReportDataMap? oi) ? oi : null;
+            EconomicEarningsResult result = EconomicEarnings(
+                openingEquity, closingEquity, opening.Sheet, sheet, income, openingIncome, cash, CommonDividendsOf(cash));
+            if (result.Guarded)
             {
-                EconomicEarningsResult result = EconomicEarnings(openingEquity, closingEquity, opening, sheet, income, openingIncome, cash, dividends);
-                economic = result.Economic;
-                averageEquity = result.AverageEquity;
-                if (result.Guarded)
-                {
-                    decimal aociChange = opening[AociKey] is decimal a0 && sheet[AociKey] is decimal a1 ? a1 - a0 : 0;
-                    _economicEarningsGuards[date] = new EconomicEarningsGuard(result.Economic, aociChange);
-                }
+                decimal aociChange = opening.Sheet[AociKey] is decimal a0 && sheet[AociKey] is decimal a1 ? a1 - a0 : 0;
+                _economicEarningsGuards[date] = new EconomicEarningsGuard(result.Economic, aociChange);
             }
-
-            decimal gains = SaleGainsOf(cash, netIncome);
-
-            years.Add(new FinancialYear(date, netIncome - gains, economic - gains, averageEquity, dividends));
         }
+    }
 
-        RawReportDataMap latest = _annualRawBalanceSheets.Values.Last();
-        decimal? equityToAssets = latest["StockholdersEquity"] is decimal equity && latest["TotalAssets"] is decimal assets
-            && assets - (latest["SeparateAccountAssets"] ?? 0) is > 0 and decimal netAssets
-                ? 100M * equity / netAssets
-                : null;
-        decimal? tangible = null;
-        if (CurTotalShareholdersEquity is decimal current)
+    /// <summary>
+    /// The opening sheet of the year ending <paramref name="date"/>: the latest annual sheet at least
+    /// <see cref="MinDaysBetweenAnnualBalanceSheets"/> days earlier, if it is at most
+    /// <see cref="MaxDaysBetweenAnnualBalanceSheets"/> days earlier; null otherwise.
+    /// </summary>
+    private DatedSheet? OpeningSheet(DateOnly date)
+    {
+        DatedSheet? latest = null;
+        foreach ((DateOnly sheetDate, RawReportDataMap sheet) in _annualRawBalanceSheets)
         {
-            // Intangibles over half of equity are the provider's mistake (GWO, FFH), not intangibles
-            decimal intangibles = CurIntangibles > 0.5M * current ? 0 : CurIntangibles;
-            tangible = current - (latest["PreferredStock"] ?? 0) - CurGoodwill - intangibles;
+            if (date.DayNumber - sheetDate.DayNumber >= MinDaysBetweenAnnualBalanceSheets)
+                latest = new DatedSheet(sheetDate, sheet);
         }
-        Financial = new FinancialInputs(years, equityToAssets, tangible);
+        return latest is DatedSheet found && date.DayNumber - found.Date.DayNumber <= MaxDaysBetweenAnnualBalanceSheets ? found : null;
     }
 
     /// <summary>
@@ -774,7 +543,7 @@ public class CompanyReport
         Math.Abs(cash.FirstPresent("CommonStockDividendPaid", "CashDividendsPaid") ?? 0);
 
     /// <summary>
-    /// A year's economic earnings and average common equity (V5). From the share counts instead when cash was raised
+    /// A year's economic earnings (V5). From the share counts instead when cash was raised
     /// without new shares (GSY 2023-24); null when many shares were issued without the cash for them, for a takeover (NA 2025).
     /// </summary>
     private EconomicEarningsResult EconomicEarnings(
@@ -784,9 +553,7 @@ public class CompanyReport
         decimal openingPreferred = opening["PreferredStock"] ?? 0;
         decimal closingPreferred = closing["PreferredStock"] ?? 0;
         // A preferred figure in one of the two years only is a gap in the data, not a redemption
-        decimal preferredInBoth = Math.Min(openingPreferred, closingPreferred);
         (decimal p0, decimal p1) = openingPreferred > 0 && closingPreferred > 0 ? (openingPreferred, closingPreferred) : (0, 0);
-        decimal averageEquity = (openingEquity - preferredInBoth + closingEquity - preferredInBoth) / 2;
 
         decimal issued = cash["NetCommonStockIssuance"] ?? 0;
         decimal economic = closingEquity - openingEquity + dividends - issued - (cash["NetPreferredStockIssuance"] ?? 0);
@@ -795,7 +562,7 @@ public class CompanyReport
         decimal? openingShares = openingIncome?.FirstPresent("DilutedAverageShares", "BasicAverageShares");
         bool Plausible(decimal? count) => count is decimal c && CurNumShares > 0 && c / CurNumShares is >= MinPlausibleShares and <= MaxPlausibleShares;
         if (!Plausible(shares) || !Plausible(openingShares))
-            return new EconomicEarningsResult(economic, averageEquity, Guarded: false);
+            return new EconomicEarningsResult(economic, Guarded: false);
 
         decimal s1 = shares!.Value, s0 = openingShares!.Value;
         bool guarded = false;
@@ -805,51 +572,38 @@ public class CompanyReport
             guarded = true;
         }
         if (s1 > 1.05M * s0 && issued < 0.8M * (s1 - s0) * openingEquity / s0)
-            return new EconomicEarningsResult(null, averageEquity, Guarded: true);
-        return new EconomicEarningsResult(economic, averageEquity, guarded);
+            return new EconomicEarningsResult(null, Guarded: true);
+        return new EconomicEarningsResult(economic, guarded);
     }
 
     /// <summary>
     /// The data provider leaves RetainedEarnings (with the rest of the equity breakdown) blank on many recent balance
-    /// sheets. When the balance sheet a figure comes from lacks it, estimate it from the nearest annual balance sheet
-    /// that has it, one annual cash flow year at a time with net income - dividends: forward for the current figure,
-    /// backward for the oldest (decision 23). No estimate if a year in between has no net income.
+    /// sheets. When the current balance sheet lacks it, estimate it forward from the nearest earlier annual balance sheet
+    /// that has it, one annual cash flow year at a time with net income - dividends (decision 23). No estimate if a year
+    /// in between has no net income.
     /// </summary>
     private void EstimateMissingRetainedEarnings()
     {
-        if (CurRetainedEarnings is null && _mostRecentReportDate is DateOnly current)
-        {
-            KeyValuePair<DateOnly, RawReportDataMap> anchor = _annualRawBalanceSheets
-                .LastOrDefault(kv => kv.Key <= current && kv.Value.HasValue("RetainedEarnings"));
-            if (anchor.Value is not null)
-            {
-                decimal? estimate = anchor.Value["RetainedEarnings"];
-                foreach ((DateOnly date, CashFlowItem item) in _annualProcessedCashFlowItems)
-                {
-                    if (date > anchor.Key && date <= current)
-                        estimate += item.NetIncomeFromContinuingOperations - item.DividendsPaid;
-                }
-                CurRetainedEarnings = estimate;
-                CurRetainedEarningsEstimated = estimate is not null;
-            }
-        }
+        if (CurRetainedEarnings is not null || _mostRecentReportDate is not DateOnly current)
+            return;
 
-        if (OldestRetainedEarnings is null && _oldestReportDate is DateOnly oldest)
+        DatedSheet? anchor = null;
+        foreach ((DateOnly sheetDate, RawReportDataMap sheet) in _annualRawBalanceSheets)
         {
-            KeyValuePair<DateOnly, RawReportDataMap> anchor = _annualRawBalanceSheets
-                .FirstOrDefault(kv => kv.Key >= oldest && kv.Value.HasValue("RetainedEarnings"));
-            if (anchor.Value is not null)
-            {
-                decimal? estimate = anchor.Value["RetainedEarnings"];
-                foreach ((DateOnly date, CashFlowItem item) in _annualProcessedCashFlowItems)
-                {
-                    if (date > oldest && date <= anchor.Key)
-                        estimate -= item.NetIncomeFromContinuingOperations - item.DividendsPaid;
-                }
-                OldestRetainedEarnings = estimate;
-                OldestRetainedEarningsEstimated = estimate is not null;
-            }
+            if (sheetDate <= current && sheet.HasValue("RetainedEarnings"))
+                anchor = new DatedSheet(sheetDate, sheet);
         }
+        if (anchor is not DatedSheet found)
+            return;
+
+        decimal? estimate = found.Sheet["RetainedEarnings"];
+        foreach ((DateOnly date, CashFlowItem item) in _annualProcessedCashFlowItems)
+        {
+            if (date > found.Date && date <= current)
+                estimate += item.NetIncomeFromContinuingOperations - item.DividendsPaid;
+        }
+        CurRetainedEarnings = estimate;
+        CurRetainedEarningsEstimated = estimate is not null;
     }
 
     /// <summary>
@@ -1191,3 +945,8 @@ public class CompanyReport
 /// <param name="Date">The sheet's date.</param>
 /// <param name="Equity">Its stockholders' equity, as Abs.</param>
 internal sealed record SheetEquity(DateOnly Date, decimal Equity);
+
+/// <summary>An annual balance sheet with its date.</summary>
+/// <param name="Date">The sheet's date.</param>
+/// <param name="Sheet">The sheet as reported.</param>
+internal sealed record DatedSheet(DateOnly Date, RawReportDataMap Sheet);

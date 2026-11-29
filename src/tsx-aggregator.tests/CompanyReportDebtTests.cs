@@ -160,7 +160,7 @@ public class CompanyReportDebtTests {
     // R94: dividends averaged over the same annual statements as the average net cash flow.
 
     [Fact]
-    public void AverageDividendsPaid_AveragesTheSameYearsAsNetCashFlow() {
+    public void Dividends_AYearWithoutTheKey_CountsAsZeroInTheNetCashFlowYears() {
         // TBL-like: a special dividend in the latest year. Years without the key count as 0, as in net cash flow.
         var report = NewReport();
         decimal?[] dividends = [30m, null, 25m, null, 180m];
@@ -173,19 +173,18 @@ public class CompanyReportDebtTests {
 
         _ = Process(report);
 
-        _ = report.CurDividendsPaid.Should().Be(180m, "the latest year, still shown on the page");
-        _ = report.AverageDividendsPaid.Should().Be(47m, "(30 + 0 + 25 + 0 + 180) / 5");
-        _ = report.NumAnnualProcessedCashFlowReports.Should().Be(5);
+        _ = CleanedYears.AverageDividendsPaid(report).Should().Be(47m, "(30 + 0 + 25 + 0 + 180) / 5");
+        _ = CleanedYears.Count(report).Should().Be(5);
     }
 
     [Fact]
-    public void AverageDividendsPaid_NoCashFlowStatements_IsNull() {
+    public void Dividends_NoCashFlowStatements_NoYears() {
         var report = NewReport();
         AddQuarterSet(report, Q1Fy2022);
 
         _ = Process(report);
 
-        _ = report.AverageDividendsPaid.Should().BeNull();
+        _ = CleanedYears.AverageDividendsPaid(report).Should().BeNull();
     }
 
     [Fact]

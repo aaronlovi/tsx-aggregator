@@ -83,7 +83,7 @@ public sealed class StocksDataRequestsProcessorScoringTests : IAsyncLifetime {
         BookValue = 1_000m,
     };
 
-    /// <summary>A stored processed report: the old fields today's readers need, and the core's figures when given.</summary>
+    /// <summary>A stored processed report as written before T11 (with the old fields), and the core's figures when given.</summary>
     private static string Report(JsonNode? scoringFigures) {
         var json = new JsonObject {
             ["CurNumShares"] = 100, ["CurTotalShareholdersEquity"] = 1_000m, ["CurGoodwill"] = 0m, ["CurIntangibles"] = 0m,

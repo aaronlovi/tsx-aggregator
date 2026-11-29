@@ -19,7 +19,7 @@ namespace tsx_aggregator.tests;
 
 /// <summary>
 /// The Aggregator stores the shared core's figures with each processed report (Shared Scoring LLD 14.1, T6a), as
-/// <see cref="CompanyReport.ScoringFigures"/>, beside the old fields that today's readers use until T11.
+/// <see cref="CompanyReport.ScoringFigures"/>; tsx's own old figure fields went in T11.
 /// </summary>
 public class AggregatorScoringFiguresTests {
     private readonly Mock<IDbmService> _dbm = new(MockBehavior.Strict);
@@ -69,7 +69,7 @@ public class AggregatorScoringFiguresTests {
         JsonDocument.Parse(stored.SerializedReport).RootElement.GetProperty(nameof(CompanyReport.ScoringFigures));
 
     [Fact]
-    public async Task ProcessInstrumentEvent_WhenAnOrdinaryCompanyChanges_StoresTheCoresFiguresBesideTheOldFields() {
+    public async Task ProcessInstrumentEvent_WhenAnOrdinaryCompanyChanges_StoresTheCoresFiguresWithoutTheOldFields() {
         GivenThreeYears();
 
         Assert.True(await BuildAggregator().ProcessInstrumentEvent(Event("ABC", "Energy", "Oil"), CancellationToken.None));
@@ -80,7 +80,7 @@ public class AggregatorScoringFiguresTests {
         Assert.Equal("None", figures.GetProperty("Group").GetString());
         Assert.Equal("CAD", figures.GetProperty("ReportingCurrency").GetString());
         Assert.Equal(80m, figures.GetProperty("AverageOwnerEarnings").GetDecimal());
-        Assert.True(JsonDocument.Parse(stored.SerializedReport).RootElement.TryGetProperty("AverageOwnerEarnings", out _)); // the old field stays
+        Assert.False(JsonDocument.Parse(stored.SerializedReport).RootElement.TryGetProperty("AverageOwnerEarnings", out _)); // gone in T11
     }
 
     [Fact]
@@ -96,7 +96,7 @@ public class AggregatorScoringFiguresTests {
 
     [Fact]
     public async Task ProcessInstrumentEvent_WhenTheCoreRejectsTheInput_StoresTheReportWithoutFigures() {
-        // A malformed currency tag fails the core's validation: the old fields are still stored, the figures are not.
+        // A malformed currency tag fails the core's validation: the report is still stored, the figures are not.
         GivenThreeYears(currency: "C$");
 
         Assert.True(await BuildAggregator().ProcessInstrumentEvent(Event("ABC", null, null), CancellationToken.None));

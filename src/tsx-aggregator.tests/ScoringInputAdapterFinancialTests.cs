@@ -119,6 +119,33 @@ public class ScoringInputAdapterFinancialTests {
     }
 
     [Fact]
+    public void Build_WhenEpsIsWrongButNetIncomeAgreesWithTheCashFlowStatement_KeepsNetIncome() {
+        // BNS 2024-25: EPS × shares far too high
+        CompanyReport report = NewReport();
+        AddYear(report, Fy2024, netIncome: 100m, income: new[] { ("DilutedEPS", 60m) }, cash: new[] { ("NetIncomeFromContinuingOperations", 102m) });
+
+        Assert.Equal(100m, Assert.Single(Build(report, TsxFinancialGroup.Insurer).FinancialYears).NetIncomeToCommon);
+    }
+
+    [Theory]
+    [InlineData(12.0, 100)]  // EPS × shares 120: 20 off, within 25% of the larger
+    [InlineData(14.0, null)] // 140: 40 off, over 25%
+    public void Build_WhenNetIncomeIsOffFromEpsWithoutACashFlowFigure_ToleratesUpTo25Percent(double eps, int? expected) {
+        CompanyReport report = NewReport();
+        AddYear(report, Fy2024, netIncome: 100m, income: new[] { ("DilutedEPS", (decimal)eps) }, cash: new[] { ("NetIncomeFromContinuingOperations", 0m) });
+
+        Assert.Equal(expected, Assert.Single(Build(report, TsxFinancialGroup.Insurer).FinancialYears).NetIncomeToCommon);
+    }
+
+    [Fact]
+    public void Build_WhenNetIncomeIsWithin15PercentOfEps_KeepsItWhateverTheCashFlowStatementSays() {
+        CompanyReport report = NewReport();
+        AddYear(report, Fy2024, netIncome: 100m, income: new[] { ("DilutedEPS", 11.4m) }, cash: new[] { ("NetIncomeFromContinuingOperations", 500m) });
+
+        Assert.Equal(100m, Assert.Single(Build(report, TsxFinancialGroup.Insurer).FinancialYears).NetIncomeToCommon);
+    }
+
+    [Fact]
     public void Build_WhenNetIncomeCannotBeReconciled_PassesNone() {
         CompanyReport report = NewReport();
         AddYear(report, Fy2024, netIncome: 100m, income: new[] { ("NetIncomeCommonStockholders", 300m), ("DilutedEPS", 50m) });

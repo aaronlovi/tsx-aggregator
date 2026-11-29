@@ -248,7 +248,7 @@ public class Aggregator : BackgroundService, INamedService, IPausableService, IE
 
         CompanyReport companyReport = companyReportBuilder.Build();
 
-        // The shared core's figures beside the old fields (T6a); a rejected input is stored without them.
+        // The shared core's figures (T6a); a rejected input is stored without them.
         InnoAndLogic.Scoring.Rules.Common.Result<CompanyFigures> figures = ScoringInputAdapter.BuildFigures(
             companyReport, instrumentEvt.InstrumentSymbol, instrumentEvt.Sector, instrumentEvt.Industry, ScoringRules);
         if (figures.IsSuccess)

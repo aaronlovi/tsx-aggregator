@@ -37,7 +37,7 @@ public class CompanyReportTests {
         _ = Process(report);
 
         // Debt went 100 -> 150: 50 of the cash came from issuing debt, so it is removed.
-        _ = report.AverageNetCashFlow.Should().Be(150m);
+        _ = CleanedYears.AverageNetCashFlow(report).Should().Be(150m);
     }
 
     [Fact]
@@ -51,7 +51,7 @@ public class CompanyReportTests {
 
         _ = Process(report);
 
-        _ = report.AverageNetCashFlow.Should().Be(250m);
+        _ = CleanedYears.AverageNetCashFlow(report).Should().Be(250m);
     }
 
     [Fact]
@@ -66,7 +66,7 @@ public class CompanyReportTests {
 
         _ = Process(report);
 
-        _ = report.AverageNetCashFlow.Should().Be(170m);
+        _ = CleanedYears.AverageNetCashFlow(report).Should().Be(170m);
     }
 
     [Fact]
@@ -80,7 +80,7 @@ public class CompanyReportTests {
 
         _ = Process(report);
 
-        _ = report.AverageNetCashFlow.Should().Be(200m);
+        _ = CleanedYears.AverageNetCashFlow(report).Should().Be(200m);
     }
 
     #endregion
@@ -98,7 +98,7 @@ public class CompanyReportTests {
         cashFlow["NetIncomeFromContinuingOperations"] = 100m;
         var report = NewReport();
         report.AddAnnualCashFlowStatement(Fy2021, cashFlow);
-        return Process(report).AverageOwnerEarnings;
+        return CleanedYears.AverageOwnerEarnings(Process(report));
     }
 
     [Fact]
@@ -134,7 +134,7 @@ public class CompanyReportTests {
         report.AddAnnualCashFlowStatement(Fy2021, CreateRawReport(
             ("OperatingCashFlow", 100m), ("NetPPEPurchaseAndSale", -10m)));
 
-        _ = Process(report).AverageOwnerEarnings.Should().Be(90m, "not (90 - 30) / 2");
+        _ = CleanedYears.AverageOwnerEarnings(Process(report)).Should().Be(90m, "not (90 - 30) / 2");
     }
 
     [Fact]
@@ -143,25 +143,13 @@ public class CompanyReportTests {
         report.AddAnnualCashFlowStatement(Fy2021, CreateRawReport(
             ("Depreciation", 20m), ("NetPPEPurchaseAndSale", -30m)));
 
-        _ = Process(report).AverageOwnerEarnings.Should().BeNull();
+        _ = CleanedYears.AverageOwnerEarnings(Process(report)).Should().BeNull();
     }
 
     [Fact]
     public void OwnerEarnings_NetIncomeWithoutOperatingCashFlow_StillCounts() {
         // KPT never has operating cash flow, but has net income: the rebuild is all there is.
         _ = OwnerEarningsOf(("NetPPEPurchaseAndSale", -30m)).Should().Be(70m);
-    }
-
-    [Fact]
-    public void OwnerEarnings_YearWithoutOperatingCashFlowOrNetIncome_IsNotARoeYear() {
-        var report = NewReport();
-        report.AddAnnualCashFlowStatement(Fy2020, CreateRawReport(("NetPPEPurchaseAndSale", -30m)));
-        report.AddAnnualCashFlowStatement(Fy2021, CreateRawReport(
-            ("OperatingCashFlow", 100m), ("NetPPEPurchaseAndSale", -10m)));
-        report.AddAnnualBalanceSheet(Fy2020, CreateRawReport(("StockholdersEquity", 400m)));
-        report.AddAnnualBalanceSheet(Fy2021, CreateRawReport(("StockholdersEquity", 600m)));
-
-        _ = Process(report).RoeOwnerEarningsByYear.Should().ContainSingle().Which.YearEnd.Should().Be(Fy2021);
     }
 
     // V1: owner earnings are the reported operating cash flow minus capex. Rebuilding it from parts missed every line
@@ -198,22 +186,6 @@ public class CompanyReportTests {
             .Should().Be(60m);
     }
 
-    [Fact]
-    public void OwnerEarnings_ReportedOperatingCashFlow_AlsoDrivesRoeFromOwnerEarnings() {
-        var report = NewReport();
-        report.AddAnnualCashFlowStatement(Fy2021, CreateRawReport(
-            ("NetIncomeFromContinuingOperations", 100m),
-            ("OperatingCashFlow", 60m),
-            ("DeferredTax", 25m),
-            ("NetPPEPurchaseAndSale", -10m)));
-        report.AddAnnualBalanceSheet(Fy2020, CreateRawReport(("StockholdersEquity", 400m)));
-        report.AddAnnualBalanceSheet(Fy2021, CreateRawReport(("StockholdersEquity", 600m)));
-
-        _ = Process(report);
-
-        _ = report.RoeOwnerEarningsNumerator.Should().Be(50m);
-    }
-
     // B2: capex is total net capex, -NetPPEPurchaseAndSale, with fallbacks
     // PurchaseOfPPE + SaleOfPPE -> PurchaseOfPPE -> -CapitalExpenditureReported (decision 1).
 
@@ -242,34 +214,14 @@ public class CompanyReportTests {
     }
 
     [Fact]
-    public void LatestOwnerEarnings_IsTheNewestAnnualStatement() {
-        CompanyReport report = Process(TwoYearReport());
-
-        _ = report.LatestOwnerEarnings.Should().Be(40m);
-        _ = report.AverageOwnerEarnings.Should().Be(65m);
-    }
-
-    [Fact]
-    public void LatestOwnerEarnings_OnlyOneStatement_IsThatOne() {
-        var report = NewReport();
-        report.AddAnnualCashFlowStatement(Fy2021, YearWithOwnerEarnings(90m));
-        _ = Process(report).LatestOwnerEarnings.Should().Be(90m);
-    }
-
-    [Fact]
-    public void LatestOwnerEarnings_NoStatements_IsNull() {
-        _ = Process(NewReport()).LatestOwnerEarnings.Should().BeNull();
-    }
-
-    [Fact]
-    public void LatestOwnerEarnings_AfterLimitingPPESales() {
+    public void OwnerEarnings_ALatestYearsOneOffSale_IsLimitedToTheMedianYear() {
         // V7 comes first: a one-off sale in the latest year is not earnings there either.
         var report = NewReport();
         report.AddAnnualCashFlowStatement(Fy2020, CreateRawReport(("OperatingCashFlow", 200m), ("PurchaseOfPPE", -100m)));
         report.AddAnnualCashFlowStatement(Fy2021, CreateRawReport(("OperatingCashFlow", 200m), ("PurchaseOfPPE", -100m)));
         report.AddAnnualCashFlowStatement(Fy2022, CreateRawReport(
             ("OperatingCashFlow", 200m), ("PurchaseOfPPE", -100m), ("SaleOfPPE", 600m)));
-        _ = Process(report).LatestOwnerEarnings.Should().Be(100m);
+        _ = CleanedYears.NewestOwnerEarnings(Process(report)).Should().Be(100m);
     }
 
     public static TheoryData<string> NewerReports => [
@@ -284,38 +236,6 @@ public class CompanyReportTests {
             case "annual income": report.AddAnnualIncomeStatement(date, data); break;
             default: report.AddAnnualBalanceSheet(date, data); break;
         }
-    }
-
-    [Theory]
-    [MemberData(nameof(NewerReports))]
-    public void LatestOwnerEarnings_ReportsTooMuchNewer_IsNull(string kind) {
-        // An annual statement is missing (BNT, SDE: newest annual 2024-12-31, quarterly reports into 2026).
-        CompanyReport report = TwoYearReport();
-        AddNewerReport(report, kind, Fy2022.AddDays(461));
-        _ = Process(report).LatestOwnerEarnings.Should().BeNull();
-    }
-
-    [Theory]
-    [MemberData(nameof(NewerReports))]
-    public void LatestOwnerEarnings_ReportsNotTooMuchNewer_Counts(string kind) {
-        CompanyReport report = TwoYearReport();
-        AddNewerReport(report, kind, Fy2022.AddDays(460));
-        _ = Process(report).LatestOwnerEarnings.Should().Be(40m);
-    }
-
-    [Fact]
-    public void LatestOwnerEarnings_NewestYearWithoutCapEx_IsNull() {
-        // SU 2025: depreciation but no capex key. The year before is not the latest year.
-        CompanyReport report = TwoYearReport();
-        report.AddAnnualCashFlowStatement(Fy2022.AddYears(1), CreateRawReport(("OperatingCashFlow", 300m), ("Depreciation", 20m)));
-        _ = Process(report).LatestOwnerEarnings.Should().BeNull();
-    }
-
-    [Fact]
-    public void LatestOwnerEarnings_NewestYearWithoutOperatingCashFlowOrNetIncome_IsNull() {
-        CompanyReport report = TwoYearReport();
-        report.AddAnnualCashFlowStatement(Fy2022.AddYears(1), CreateRawReport(("NetPPEPurchaseAndSale", -30m)));
-        _ = Process(report).LatestOwnerEarnings.Should().BeNull();
     }
 
     // V12: the provider files some annual statements that are not a full year: the same report under two dates (DOO,
@@ -335,13 +255,11 @@ public class CompanyReportTests {
 
         _ = Process(report);
 
-        _ = report.AverageOwnerEarnings.Should().Be(counts ? 65m : 90m);
-        _ = report.AverageNetCashFlow.Should().Be(counts ? 35m : 50m);
-        _ = report.AverageDividendsPaid.Should().Be(counts ? 5m : 8m);
-        _ = report.CurDividendsPaid.Should().Be(counts ? 2m : 8m);
-        _ = report.LatestOwnerEarnings.Should().Be(counts ? 40m : 90m);
-        _ = report.LatestNetCashFlow.Should().Be(counts ? 20m : 50m);
-        _ = report.NumAnnualProcessedCashFlowReports.Should().Be(counts ? 2 : 1);
+        _ = CleanedYears.AverageOwnerEarnings(report).Should().Be(counts ? 65m : 90m);
+        _ = CleanedYears.AverageNetCashFlow(report).Should().Be(counts ? 35m : 50m);
+        _ = CleanedYears.AverageDividendsPaid(report).Should().Be(counts ? 5m : 8m);
+        _ = CleanedYears.NewestOwnerEarnings(report).Should().Be(counts ? 40m : 90m);
+        _ = CleanedYears.Count(report).Should().Be(counts ? 2 : 1);
     }
 
     [Fact]
@@ -356,12 +274,12 @@ public class CompanyReportTests {
 
         _ = Process(report);
 
-        _ = report.AverageOwnerEarnings.Should().Be(20m);
-        _ = report.LatestOwnerEarnings.Should().Be(30m);
+        _ = CleanedYears.AverageOwnerEarnings(report).Should().Be(20m);
+        _ = CleanedYears.NewestOwnerEarnings(report).Should().Be(30m);
     }
 
     [Fact]
-    public void AnnualStatements_NotAFullYear_IsNotARoeYear() {
+    public void AnnualStatements_NotAFullYear_IsNoYear() {
         var report = NewReport();
         foreach ((DateOnly date, decimal ownerEarnings) in new[] { (Fy2020, 100m), (Fy2021, 100m), (Fy2021.AddDays(31), 900m) }) {
             report.AddAnnualCashFlowStatement(date, YearWithOwnerEarnings(ownerEarnings));
@@ -370,9 +288,7 @@ public class CompanyReportTests {
 
         _ = Process(report);
 
-        _ = report.RoeOwnerEarningsByYear.Should().HaveCount(2).And.OnlyContain(y => y.YearEnd <= Fy2021);
-        _ = report.RoeOwnerEarningsNumerator.Should().Be(200m);
-        _ = report.RoeCashFlowEquity.Should().Be(2000m);
+        _ = CleanedYears.Dates(report).Should().Equal(Fy2020, Fy2021);
     }
 
     [Fact]
@@ -383,16 +299,7 @@ public class CompanyReportTests {
         report.AddAnnualCashFlowStatement(Fy2020.AddDays(31), CreateRawReport(("OperatingCashFlow", 200m), ("PurchaseOfPPE", -100m), ("SaleOfPPE", 100m)));
         report.AddAnnualCashFlowStatement(Fy2021, CreateRawReport(("OperatingCashFlow", 200m), ("PurchaseOfPPE", -100m)));
         report.AddAnnualCashFlowStatement(Fy2022, CreateRawReport(("OperatingCashFlow", 200m), ("PurchaseOfPPE", -100m), ("SaleOfPPE", 100m)));
-        _ = Process(report).AverageOwnerEarnings.Should().Be(100m);
-    }
-
-    [Fact]
-    public void AnnualStatements_NotAFullYear_AStatementThatCountsCanStillBeTooOldForTheLatestYear() {
-        var report = NewReport();
-        report.AddAnnualCashFlowStatement(Fy2021, YearWithOwnerEarnings(90m));
-        report.AddAnnualCashFlowStatement(Fy2021.AddDays(90), YearWithOwnerEarnings(40m));
-        AddNewerReport(report, "non-annual balance sheet", Fy2021.AddDays(461));
-        _ = Process(report).LatestOwnerEarnings.Should().BeNull();
+        _ = CleanedYears.AverageOwnerEarnings(Process(report)).Should().Be(100m);
     }
 
     // V12b: V12 keeps the earlier of two statements under 330 days apart, so an odd set before the real year drops the
@@ -424,9 +331,9 @@ public class CompanyReportTests {
 
         _ = Process(report);
 
-        // Left out: all three statements of that date, so it is no year and not the oldest balance sheet either
-        _ = report.AverageOwnerEarnings.Should().Be(leftOut ? 20m : 265m);
-        _ = report.OldestRetainedEarnings.Should().Be(leftOut ? 100m : -500m);
+        // Left out: all three statements of that date, so it is no year and no annual balance sheet either
+        _ = CleanedYears.AverageOwnerEarnings(report).Should().Be(leftOut ? 20m : 265m);
+        _ = report.AnnualRawBalanceSheets.ContainsKey(odd).Should().Be(!leftOut);
     }
 
     [Fact]
@@ -441,8 +348,6 @@ public class CompanyReportTests {
         _ = Process(report);
 
         _ = report.CurRetainedEarnings.Should().BeNull();
-        _ = report.CurAdjustedRetainedEarnings.Should().BeNull();
-        _ = report.OldestRetainedEarnings.Should().BeNull();
     }
 
     [Fact]
@@ -455,7 +360,7 @@ public class CompanyReportTests {
 
         _ = Process(report);
 
-        _ = report.AverageOwnerEarnings.Should().Be(15m);
+        _ = CleanedYears.AverageOwnerEarnings(report).Should().Be(15m);
         _ = report.CurTotalShareholdersEquity.Should().Be(777m);
     }
 
@@ -469,7 +374,7 @@ public class CompanyReportTests {
         AddAnnualSet(report, new(2024, 10, 31), ownerEarnings: 30m, retainedEarnings: 100m);
         AddAnnualSet(report, new(2025, 10, 31), ownerEarnings: 40m, retainedEarnings: 100m);
 
-        _ = Process(report).AverageOwnerEarnings.Should().Be(25m);
+        _ = CleanedYears.AverageOwnerEarnings(Process(report)).Should().Be(25m);
     }
 
     [Fact]
@@ -481,7 +386,7 @@ public class CompanyReportTests {
         AddAnnualSet(report, new(2021, 6, 30), ownerEarnings: 40m, retainedEarnings: 100m);
         AddAnnualSet(report, new(2022, 6, 30), ownerEarnings: 80m, retainedEarnings: 100m);
 
-        _ = Process(report).AverageOwnerEarnings.Should().Be(60m);
+        _ = CleanedYears.AverageOwnerEarnings(Process(report)).Should().Be(60m);
     }
 
     [Fact]
@@ -493,7 +398,7 @@ public class CompanyReportTests {
         AddAnnualSet(report, new(2023, 3, 31), ownerEarnings: 1000m, retainedEarnings: 100m);
         AddAnnualSet(report, new(2023, 12, 31), ownerEarnings: 30m, retainedEarnings: 100m);
 
-        _ = Process(report).AverageOwnerEarnings.Should().Be(505m, "V12 alone: both Decembers are under 330 days after a March");
+        _ = CleanedYears.AverageOwnerEarnings(Process(report)).Should().Be(505m, "V12 alone: both Decembers are under 330 days after a March");
     }
 
     [Fact]
@@ -507,7 +412,7 @@ public class CompanyReportTests {
         AddAnnualSet(report, new(2021, 8, 31), ownerEarnings: 40m, retainedEarnings: 100m);
         AddAnnualSet(report, new(2022, 3, 31), ownerEarnings: 1000m, retainedEarnings: 100m);
 
-        _ = Process(report).AverageOwnerEarnings.Should().Be(25m);
+        _ = CleanedYears.AverageOwnerEarnings(Process(report)).Should().Be(25m);
     }
 
     // V9: a nearly empty statement (L 2021: capex, debt repayment and free cash flow, nothing else) is not a year of zero
@@ -527,8 +432,8 @@ public class CompanyReportTests {
         CompanyReport report = Process(ReportWithSecondYear(
             ("CapitalExpenditureReported", 30m), ("RepaymentOfDebt", -20m), ("FreeCashFlow", 70m)));
 
-        _ = report.AverageNetCashFlow.Should().Be(60m, "not (60 + 0) / 2");
-        _ = report.AverageDividendsPaid.Should().Be(8m);
+        _ = CleanedYears.AverageNetCashFlow(report).Should().Be(60m, "not (60 + 0) / 2");
+        _ = CleanedYears.AverageDividendsPaid(report).Should().Be(8m);
     }
 
     [Fact]
@@ -538,7 +443,7 @@ public class CompanyReportTests {
         report.AddAnnualBalanceSheet(Fy2020, CreateRawReport(("LongTermDebt", 500m)));
         report.AddAnnualBalanceSheet(Fy2021, CreateRawReport(("LongTermDebt", 100m)));
 
-        _ = Process(report).AverageNetCashFlow.Should().Be(60m);
+        _ = CleanedYears.AverageNetCashFlow(Process(report)).Should().Be(60m);
     }
 
     [Theory]
@@ -548,26 +453,13 @@ public class CompanyReportTests {
     public void NetCashFlow_StatementWithACashChangeOrOperatingFigures_Counts(string key) {
         CompanyReport report = Process(ReportWithSecondYear((key, 0m)));
 
-        _ = report.AverageNetCashFlow.Should().Be(30m);
-        _ = report.AverageDividendsPaid.Should().Be(4m);
+        _ = CleanedYears.AverageNetCashFlow(report).Should().Be(30m);
+        _ = CleanedYears.AverageDividendsPaid(report).Should().Be(4m);
     }
 
     [Fact]
     public void NetCashFlow_CashChangeFromOpeningAndClosingCash_Counts() {
-        _ = Process(ReportWithSecondYear(("BeginningCashPosition", 10m), ("EndCashPosition", 30m))).AverageNetCashFlow.Should().Be(40m);
-    }
-
-    [Fact]
-    public void NetCashFlow_NearlyEmptyStatement_IsNotARoeYear() {
-        CompanyReport report = ReportWithSecondYear(("CapitalExpenditureReported", 30m));
-        report.AddAnnualCashFlowStatement(Fy2022, CreateRawReport(("OperatingCashFlow", 100m), ("ChangesInCash", 40m)));
-        foreach (DateOnly date in new[] { Fy2020, Fy2021, Fy2022 })
-            report.AddAnnualBalanceSheet(date, CreateRawReport(("StockholdersEquity", 1000m)));
-
-        _ = Process(report);
-
-        _ = report.RoeCashFlowNumerator.Should().Be(60m + 8m + 40m);
-        _ = report.RoeCashFlowEquity.Should().Be(2000m, "2021 does not count");
+        _ = CleanedYears.AverageNetCashFlow(Process(ReportWithSecondYear(("BeginningCashPosition", 10m), ("EndCashPosition", 30m)))).Should().Be(40m);
     }
 
     [Fact]
@@ -577,8 +469,8 @@ public class CompanyReportTests {
 
         _ = Process(report);
 
-        _ = report.AverageNetCashFlow.Should().BeNull();
-        _ = report.AverageDividendsPaid.Should().BeNull();
+        _ = CleanedYears.AverageNetCashFlow(report).Should().BeNull();
+        _ = CleanedYears.AverageDividendsPaid(report).Should().BeNull();
     }
 
     // V11: the provider sometimes files capex as investment purchases, in three equal keys. A year with D&A but no capex
@@ -604,7 +496,7 @@ public class CompanyReportTests {
         var report = NewReport();
         for (int i = 0; i < years.Length; i++)
             report.AddAnnualCashFlowStatement(Fy2020.AddYears(i), years[i]);
-        return Process(report).AverageOwnerEarnings;
+        return CleanedYears.AverageOwnerEarnings(Process(report));
     }
 
     [Theory]
@@ -703,33 +595,6 @@ public class CompanyReportTests {
         return report;
     }
 
-    [Fact]
-    public void LatestNetCashFlow_IsTheNewestAnnualStatement() {
-        CompanyReport report = Process(TwoYearNetCashFlowReport(
-            ("OperatingCashFlow", 100m), ("ChangesInCash", 20m), ("NetIssuancePaymentsOfDebt", 5m), ("Depreciation", 10m)));
-
-        _ = report.LatestNetCashFlow.Should().Be(15m);
-        _ = report.AverageNetCashFlow.Should().Be(32.5m);
-        _ = report.LatestOwnerEarnings.Should().BeNull("no capex");
-    }
-
-    [Fact]
-    public void LatestNetCashFlow_NearlyEmptyStatement_IsNull() {
-        _ = Process(TwoYearNetCashFlowReport(("NetPPEPurchaseAndSale", -30m))).LatestNetCashFlow.Should().BeNull();
-    }
-
-    [Fact]
-    public void LatestNetCashFlow_OldStatement_IsNull() {
-        CompanyReport report = TwoYearNetCashFlowReport(("OperatingCashFlow", 100m), ("ChangesInCash", 20m));
-        AddNewerReport(report, "non-annual balance sheet", Fy2022.AddDays(461));
-        _ = Process(report).LatestNetCashFlow.Should().BeNull();
-    }
-
-    [Fact]
-    public void LatestNetCashFlow_NoStatements_IsNull() {
-        _ = Process(NewReport()).LatestNetCashFlow.Should().BeNull();
-    }
-
     // V7: PP&E sales reduce capex only up to the company's median year, so a one-off asset sale is not earnings
     // (POU 2025: 3,796M of sales), while regular equipment sales (PHX) still count.
 
@@ -748,7 +613,7 @@ public class CompanyReportTests {
                 ("SaleOfPPE", sales[i]),
                 ("NetPPEPurchaseAndSale", sales[i] - 100m)));
         }
-        return Process(report).AverageOwnerEarnings;
+        return CleanedYears.AverageOwnerEarnings(Process(report));
     }
 
     [Fact]
@@ -937,9 +802,9 @@ public class CompanyReportTests {
 
         _ = Process(report);
 
-        _ = report.AverageOwnerEarnings.Should().Be(90m);
-        _ = report.AverageNetCashFlow.Should().Be(20m);
-        _ = report.NumAnnualProcessedCashFlowReports.Should().Be(2);
+        _ = CleanedYears.AverageOwnerEarnings(report).Should().Be(90m);
+        _ = CleanedYears.AverageNetCashFlow(report).Should().Be(20m);
+        _ = CleanedYears.Count(report).Should().Be(2);
     }
 
     [Fact]
@@ -951,7 +816,7 @@ public class CompanyReportTests {
         report.AddAnnualCashFlowStatement(Fy2021, CreateRawReport(
             ("NetIncomeFromContinuingOperations", 80m)));
 
-        _ = Process(report).AverageOwnerEarnings.Should().Be(75m);
+        _ = CleanedYears.AverageOwnerEarnings(Process(report)).Should().Be(75m);
     }
 
     [Fact]
@@ -964,7 +829,7 @@ public class CompanyReportTests {
             ("NetIncomeFromContinuingOperations", 100m),
             ("Depletion", 10m)));
 
-        _ = Process(report).AverageOwnerEarnings.Should().Be(70m);
+        _ = CleanedYears.AverageOwnerEarnings(Process(report)).Should().Be(70m);
     }
 
     [Fact]
@@ -989,7 +854,7 @@ public class CompanyReportTests {
             ("DepreciationAndAmortization", 50m),
             ("NetPPEPurchaseAndSale", 5m)));
 
-        _ = Process(report).AverageOwnerEarnings.Should().Be(90m);
+        _ = CleanedYears.AverageOwnerEarnings(Process(report)).Should().Be(90m);
     }
 
     [Fact]
@@ -1056,55 +921,6 @@ public class CompanyReportTests {
         report.AddAnnualIncomeStatement(date, CreateRawReport(("NetIncomeContinuousOperations", 40m)));
     }
 
-    [Fact]
-    public void CurDividendsPaid_LatestReportIsAQuarter_UsesLatestAnnual() {
-        var report = NewReport();
-        AddAnnual(report, Fy2021, ("CashDividendsPaid", 20m));
-        AddQuarter(report, Q1Fy2022, ("CashDividendsPaid", 5m));
-
-        _ = Process(report).CurDividendsPaid.Should().Be(20m);
-    }
-
-    [Fact]
-    public void CurDividendsPaid_GlitchedLatestQuarter_UsesLatestAnnual() {
-        // The SU shape: June quarters hold a small negative value instead of a full quarter's dividends.
-        var report = NewReport();
-        AddAnnual(report, Fy2021, ("CashDividendsPaid", 2826m));
-        AddQuarter(report, Q1Fy2022, ("CashDividendsPaid", 716m));
-        AddQuarter(report, Q2Fy2022, ("CashDividendsPaid", -6m));
-
-        _ = Process(report).CurDividendsPaid.Should().Be(2826m);
-    }
-
-    [Fact]
-    public void CurDividendsPaid_UsesTheMostRecentAnnual() {
-        var report = NewReport();
-        AddAnnual(report, Fy2020, ("CashDividendsPaid", 10m));
-        AddAnnual(report, Fy2021, ("CashDividendsPaid", 20m));
-
-        _ = Process(report).CurDividendsPaid.Should().Be(20m);
-    }
-
-    [Fact]
-    public void CurDividendsPaid_LatestAnnualWithoutDividends_IsZero() {
-        var report = NewReport();
-        AddAnnual(report, Fy2020, ("CashDividendsPaid", 10m));
-        AddAnnual(report, Fy2021, ("ChangesInCash", 5m));
-        AddQuarter(report, Q1Fy2022, ("CashDividendsPaid", 5m));
-
-        _ = Process(report).CurDividendsPaid.Should().Be(0m);
-    }
-
-    [Fact]
-    public void CurDividendsPaid_AnnualCashFlowWithoutMatchingBalanceSheet_StillUsed() {
-        // The latest annual cash flow is used even when its balance sheet or income statement is missing.
-        var report = NewReport();
-        AddAnnual(report, Fy2020, ("CashDividendsPaid", 10m));
-        report.AddAnnualCashFlowStatement(Fy2021, CreateRawReport(("CashDividendsPaid", 20m)));
-
-        _ = Process(report).CurDividendsPaid.Should().Be(20m);
-    }
-
     #endregion
 
     #region W1a - missing data is null
@@ -1118,43 +934,6 @@ public class CompanyReportTests {
 
         _ = report.CurTotalShareholdersEquity.Should().BeNull();
         _ = report.CurRetainedEarnings.Should().BeNull();
-        _ = report.OldestRetainedEarnings.Should().BeNull();
-    }
-
-    [Fact]
-    public void MissingBalanceSheetFields_DerivedValuesAreNull() {
-        // Book value needs equity; adjusted retained earnings need the current retained earnings.
-        var report = NewReport();
-        report.AddAnnualCashFlowStatement(Fy2021, CreateRawReport(
-            ("NetIncomeFromContinuingOperations", 100m),
-            ("CashDividendsPaid", 20m),
-            ("NetCommonStockIssuance", -5m)));
-        report.AddAnnualBalanceSheet(Fy2021, CreateRawReport(("Goodwill", 30m)));
-        report.AddAnnualIncomeStatement(Fy2021, CreateRawReport(("NetIncomeContinuousOperations", 100m)));
-
-        _ = Process(report);
-
-        _ = report.CurBookValue.Should().BeNull();
-        _ = report.CurAdjustedRetainedEarnings.Should().BeNull();
-    }
-
-    [Fact]
-    public void PresentBalanceSheetFields_DerivedValuesComputed() {
-        var report = NewReport();
-        report.AddAnnualCashFlowStatement(Fy2021, CreateRawReport(
-            ("NetIncomeFromContinuingOperations", 100m),
-            ("CashDividendsPaid", 20m),
-            ("NetCommonStockIssuance", -5m)));
-        report.AddAnnualBalanceSheet(Fy2021, CreateRawReport(
-            ("StockholdersEquity", 500m), ("Goodwill", 30m), ("RetainedEarnings", 200m)));
-        report.AddAnnualIncomeStatement(Fy2021, CreateRawReport(("NetIncomeContinuousOperations", 100m)));
-
-        _ = Process(report);
-
-        _ = report.CurBookValue.Should().Be(470m);
-        // One year is both the oldest and the current: nothing falls after the oldest balance sheet, so nothing is
-        // added back (decision 3). This was 225 (200 + 20 dividends + 5 bought back), counting that year twice.
-        _ = report.CurAdjustedRetainedEarnings.Should().Be(200m);
     }
 
     [Fact]
@@ -1167,21 +946,19 @@ public class CompanyReportTests {
 
         _ = report.CurTotalShareholdersEquity.Should().Be(500m);
         _ = report.CurRetainedEarnings.Should().Be(200m);
-        _ = report.OldestRetainedEarnings.Should().Be(200m);
     }
 
     [Fact]
-    public void NoAnnualCashFlow_AveragesAndDividendsAreNull() {
+    public void NoAnnualCashFlow_NoYears() {
         // Was the decimal.MinValue sentinel, which overflowed when read back.
         var report = NewReport();
         report.AddAnnualBalanceSheet(Fy2021, CreateRawReport(("StockholdersEquity", 500m)));
 
         _ = Process(report);
 
-        _ = report.AverageNetCashFlow.Should().BeNull();
-        _ = report.AverageOwnerEarnings.Should().BeNull();
-        _ = report.CurDividendsPaid.Should().BeNull();
-        _ = report.NumAnnualProcessedCashFlowReports.Should().Be(0);
+        _ = CleanedYears.AverageNetCashFlow(report).Should().BeNull();
+        _ = CleanedYears.AverageOwnerEarnings(report).Should().BeNull();
+        _ = CleanedYears.Count(report).Should().Be(0);
     }
 
     private static void AddAnnualWithBalanceSheet(CompanyReport report, DateOnly date, RawReportDataMap balanceSheet) {
@@ -1228,8 +1005,6 @@ public class CompanyReportTests {
 
         _ = report.CurRetainedEarnings.Should().Be(140m);
         _ = report.CurRetainedEarningsEstimated.Should().BeFalse();
-        _ = report.OldestRetainedEarnings.Should().Be(100m);
-        _ = report.OldestRetainedEarningsEstimated.Should().BeFalse();
     }
 
     [Fact]
@@ -1244,69 +1019,32 @@ public class CompanyReportTests {
 
         _ = report.CurRetainedEarnings.Should().Be(165m);
         _ = report.CurRetainedEarningsEstimated.Should().BeTrue();
-        _ = report.OldestRetainedEarnings.Should().Be(100m);
-        _ = report.OldestRetainedEarningsEstimated.Should().BeFalse();
-        // Adjusted figure = current + all dividends in the window (0 + 10 + 5).
-        _ = report.CurAdjustedRetainedEarnings.Should().Be(180m);
-    }
-
-    // Review P8 and R61, decision 3: the add-backs count only years after the oldest balance sheet, up to the current
-    // one. The oldest year's dividends and buybacks are already in OldestRetainedEarnings.
-    [Fact]
-    public void AdjustedRetainedEarnings_OldestYearsDividendsAreNotAddedBack() {
-        var report = NewReport();
-        AddYear(report, Fy2021, re: 100m, netIncome: 50m, dividends: 30m);
-        AddYear(report, Fy2022, re: 140m, netIncome: 50m, dividends: 10m);
-
-        _ = Process(report);
-
-        // 140 + 10 (FY2022 only). Counting FY2021 too gave 170.
-        _ = report.CurAdjustedRetainedEarnings.Should().Be(150m);
     }
 
     [Fact]
-    public void AdjustedRetainedEarnings_OldestYearsShareIssuanceIsNotSubtracted() {
+    public void RetainedEarnings_WhenSeveralEarlierSheetsHaveThem_RollsForwardFromTheLatest() {
         var report = NewReport();
-        AddYear(report, Fy2021, re: 100m, netIncome: 50m, shareIssuance: 400m);
-        AddYear(report, Fy2022, re: 140m, netIncome: 50m, shareIssuance: -20m);
-
-        _ = Process(report);
-
-        // 140 + 20 bought back in FY2022. Subtracting FY2021's 400 issuance too gave -240.
-        _ = report.CurAdjustedRetainedEarnings.Should().Be(160m);
-    }
-
-    [Fact]
-    public void AdjustedRetainedEarnings_AStatementThatIsNotAFullYear_IsNotAddedBack() {
-        // IMG: another company's statements (dividends, buybacks) filed between its own years; V12 leaves them out of
-        // the averages, and they must not be in the add-backs either.
-        var report = NewReport();
-        AddYear(report, Fy2021, re: 100m, netIncome: 50m);
-        report.AddAnnualCashFlowStatement(Fy2021.AddDays(120), CreateRawReport(
-            ("NetIncomeFromContinuingOperations", 900m), ("CashDividendsPaid", 500m),
-            ("NetCommonStockIssuance", -900m), ("NetPreferredStockIssuance", 30m)));
-        AddYear(report, Fy2022, re: 140m, netIncome: 50m, dividends: 10m, shareIssuance: -20m, preferredIssuance: 5m);
-
-        _ = Process(report);
-
-        // 140 + 10 + 20 - 5 (FY2022 only); counting the other statement too gave 140 + 510 + 920 - 35 = 1535.
-        _ = report.CurAdjustedRetainedEarnings.Should().Be(165m);
-    }
-
-    [Fact]
-    public void RetainedEarnings_MissingFromOldest_RolledBackFromNextReported() {
-        // The SU shape: blank in the early years. Oldest = 200 - 50 + 10.
-        var report = NewReport();
-        AddYear(report, Fy2021, re: null, netIncome: 20m, dividends: 5m);
+        AddYear(report, Fy2021, re: 100m, netIncome: 20m);
         AddYear(report, Fy2022, re: 200m, netIncome: 50m, dividends: 10m);
-        AddYear(report, Fy2023, re: 240m, netIncome: 50m, dividends: 10m);
+        AddYear(report, Fy2023, re: null, netIncome: 30m, dividends: 5m);
 
         _ = Process(report);
 
-        _ = report.OldestRetainedEarnings.Should().Be(160m);
-        _ = report.OldestRetainedEarningsEstimated.Should().BeTrue();
-        _ = report.CurRetainedEarnings.Should().Be(240m);
-        _ = report.CurRetainedEarningsEstimated.Should().BeFalse();
+        Assert.Equal(200m + 30m - 5m, report.CurRetainedEarnings);
+        Assert.True(report.CurRetainedEarningsEstimated);
+    }
+
+    [Fact]
+    public void RetainedEarnings_WhenASheetAfterTheCurrentSetHasThem_DoesNotRollBackFromIt() {
+        // The current set is 2022's (2023 has a balance sheet only); 2023's figure is no anchor for 2022.
+        var report = NewReport();
+        AddYear(report, Fy2021, re: 100m, netIncome: 20m);
+        AddYear(report, Fy2022, re: null, netIncome: 50m, dividends: 10m);
+        report.AddAnnualBalanceSheet(Fy2023, CreateRawReport(("StockholdersEquity", 900m), ("RetainedEarnings", 999m)));
+
+        _ = Process(report);
+
+        Assert.Equal(100m + 50m - 10m, report.CurRetainedEarnings);
     }
 
     [Fact]
@@ -1320,7 +1058,6 @@ public class CompanyReportTests {
 
         _ = report.CurRetainedEarnings.Should().BeNull();
         _ = report.CurRetainedEarningsEstimated.Should().BeFalse();
-        _ = report.CurAdjustedRetainedEarnings.Should().BeNull();
     }
 
     [Fact]
@@ -1332,9 +1069,7 @@ public class CompanyReportTests {
         _ = Process(report);
 
         _ = report.CurRetainedEarnings.Should().BeNull();
-        _ = report.OldestRetainedEarnings.Should().BeNull();
         _ = report.CurRetainedEarningsEstimated.Should().BeFalse();
-        _ = report.OldestRetainedEarningsEstimated.Should().BeFalse();
     }
 
     [Fact]
@@ -1368,7 +1103,7 @@ public class CompanyReportTests {
         report.AddAnnualCashFlowStatement(Fy2021, CreateRawReport(("NetIncomeFromContinuingOperations", 100m)));
         report.AddAnnualBalanceSheet(Fy2020, prevBalanceSheet);
         report.AddAnnualBalanceSheet(Fy2021, curBalanceSheet);
-        return Process(report).AverageOwnerEarnings;
+        return CleanedYears.AverageOwnerEarnings(Process(report));
     }
 
     [Fact]
@@ -1380,7 +1115,7 @@ public class CompanyReportTests {
         report.AddAnnualBalanceSheet(Fy2020, CreateRawReport(("CurrentAssets", 100m), ("CurrentLiabilities", 50m)));
         report.AddAnnualBalanceSheet(Fy2021, CreateRawReport(("CurrentAssets", 200m), ("CurrentLiabilities", 50m)));
 
-        _ = Process(report).AverageOwnerEarnings.Should().Be(70m);
+        _ = CleanedYears.AverageOwnerEarnings(Process(report)).Should().Be(70m);
     }
 
     [Fact]

@@ -68,10 +68,6 @@ public static class TestDataFactory {
         return registry;
     }
 
-    /// <summary>Per-year ROE (OE) for check 16, most recent first: by default five years at 20%, which pass it.</summary>
-    public static IReadOnlyList<AnnualReturnOnEquity> ConsistentRoeYears(decimal roe = 0.2m, int years = 5) =>
-        [.. Enumerable.Range(0, years).Select(i => new AnnualReturnOnEquity(new DateOnly(2025 - i, 12, 31), roe))];
-
     public static RawReportDataMap CreateRawReport(params (string Key, decimal Value)[] fields) {
         var rpt = new RawReportDataMap();
         foreach (var (key, value) in fields)
