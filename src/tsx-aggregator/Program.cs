@@ -121,7 +121,7 @@ public class Program {
 
                 if (DoesConfigContainConnectionString(context.Configuration)) {
                     _ = services.AddSingleton<IDbmService, DbmService>();
-                    AddFxRateService(services, context.Configuration);
+                    AddFxRates(services, context.Configuration);
                 } else {
                     _ = services.AddSingleton<IDbmService, DbmInMemory>();
                 }
@@ -186,10 +186,10 @@ public class Program {
 
     /// <summary>
     /// The FX rate service and what it needs: the shared core's fetchers (each with its own HTTP client and timeout), the
-    /// store on a data source of the tsx-scraper database, and the refresher. Only with a database: the rates live in
-    /// its scoring_shared schema.
+    /// store on a data source of the tsx-scraper database, and the refresher; and the reader the request processor scores
+    /// with, at the evaluation rules' lag. Only with a database: the rates live in its scoring_shared schema.
     /// </summary>
-    private static void AddFxRateService(IServiceCollection services, IConfiguration configuration) {
+    internal static void AddFxRates(IServiceCollection services, IConfiguration configuration) {
         // The timeout from the validated options (FxRates:HttpTimeoutSeconds).
         static void SetTimeout(IServiceProvider p, System.Net.Http.HttpClient client) =>
             client.Timeout = TimeSpan.FromSeconds(p.GetRequiredService<IOptions<FxRatesOptions>>().Value.HttpTimeoutSeconds);
@@ -205,6 +205,8 @@ public class Program {
                     new FrankfurterFetcher(http.CreateClient(FxSources.Frankfurter)),
                     new FxRateStore(p.GetRequiredService<NpgsqlDataSource>()));
             })
+            .AddSingleton<IFxRateReader>(p => new FxRateReader(p.GetRequiredService<NpgsqlDataSource>(),
+                p.GetRequiredService<IOptions<ScoringOptions>>().Value.ToEvaluationRules().MaxFxRateLagDays))
             .AddSingleton<FxRateService>()
             .AddSingleton<IPausableService>(p => p.GetRequiredService<FxRateService>());
     }

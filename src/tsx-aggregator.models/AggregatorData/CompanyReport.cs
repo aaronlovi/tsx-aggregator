@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 using tsx_aggregator.shared;
 using static tsx_aggregator.shared.Constants;
@@ -145,6 +146,18 @@ public class CompanyReport
     /// core rejected the input, and absent in reports stored before. Until T11 the old fields stay beside them.
     /// </summary>
     public InnoAndLogic.Scoring.Rules.Aggregation.CompanyFigures? ScoringFigures { get; set; }
+
+    /// <summary>
+    /// <see cref="ScoringFigures"/> from a stored processed report; null when it has none (stored before T6, or the core
+    /// rejected the input), which the request processor shows as rebuilding.
+    /// </summary>
+    /// <exception cref="JsonException">The report or its figures are not valid JSON of that shape.</exception>
+    public static InnoAndLogic.Scoring.Rules.Aggregation.CompanyFigures? ReadScoringFigures(string serializedReport) {
+        using var doc = JsonDocument.Parse(serializedReport);
+        return doc.RootElement.TryGetProperty(nameof(ScoringFigures), out JsonElement figures)
+            ? JsonSerializer.Deserialize<InnoAndLogic.Scoring.Rules.Aggregation.CompanyFigures>(figures)
+            : null;
+    }
     /// <summary>The inputs of the financial scorecard (V5); null without annual balance sheets.</summary>
     public FinancialInputs? Financial { get; private set; }
     [JsonIgnore] public string ToShortString => $"{Symbol}/{Name}";
