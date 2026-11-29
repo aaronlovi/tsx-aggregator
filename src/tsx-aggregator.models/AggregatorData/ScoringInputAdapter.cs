@@ -13,14 +13,15 @@ public static class ScoringInputAdapter {
     /// <summary>
     /// Every annual year, newest first (T4a). A year counts for net cash flow when it has a cash change or operating
     /// figures (V9), and then a missing cash change is 0; it counts for owner earnings when it has operating cash flow
-    /// or net income (V8). Dividends are passed as Abs (LLD 4.2). Capex is not passed yet (T4b): no figure.
+    /// or net income (V8). Dividends are passed as Abs (LLD 4.2). Capex per <see cref="ScoringCapex"/> (T4b).
     /// </summary>
     /// <exception cref="InvalidOperationException">The report wasn't processed.</exception>
     public static IReadOnlyList<AnnualYear> Years(CompanyReport report) {
         RequireProcessed(report);
+        Dictionary<DateOnly, CapexInput> capex = ScoringCapex.ForYears(report.AnnualRawCashFlowReports, report.AnnualCashFlowItems);
         List<AnnualYear> years = new(report.AnnualCashFlowItems.Count);
         foreach ((DateOnly yearEnd, CashFlowItem item) in report.AnnualCashFlowItems)
-            years.Add(ToAnnualYear(yearEnd, item));
+            years.Add(ToAnnualYear(yearEnd, item, capex[yearEnd]));
         years.Reverse();
         return years;
     }
@@ -32,7 +33,7 @@ public static class ScoringInputAdapter {
         return report.NewestKeptReportDate;
     }
 
-    private static AnnualYear ToAnnualYear(DateOnly yearEnd, CashFlowItem item) {
+    private static AnnualYear ToAnnualYear(DateOnly yearEnd, CashFlowItem item, CapexInput capex) {
         bool validForNetCashFlow = item.IsUsableForNetCashFlow;
         decimal? changeInCash = item.HasCashChange ? item.GrossCashFlow : validForNetCashFlow ? 0m : null;
         return new AnnualYear(
@@ -46,9 +47,9 @@ public static class ScoringInputAdapter {
             DeferredTax: item.DeferredTax,
             OtherNonCash: item.OtherNonCashItems,
             WorkingCapitalChange: item.ChangeInWorkingCapital,
-            CapexPurchases: null,
-            CapexIsNetOfSales: false,
-            PpeSales: 0m,
+            CapexPurchases: capex.Purchases,
+            CapexIsNetOfSales: capex.IsNetOfSales,
+            PpeSales: capex.PpeSales,
             ChangeInCash: changeInCash,
             NetDebtIssuance: item.NetIssuanceOfDebt,
             NetCommonIssuance: item.NetIssuanceOfStock,

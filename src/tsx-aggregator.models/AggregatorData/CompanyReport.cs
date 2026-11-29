@@ -187,6 +187,9 @@ public class CompanyReport
     /// </summary>
     internal IReadOnlyDictionary<DateOnly, CashFlowItem> AnnualCashFlowItems => _annualProcessedCashFlowItems;
 
+    /// <summary>The annual cash-flow statements as reported, kept after V12b (V12's drops included), oldest first.</summary>
+    internal IReadOnlyDictionary<DateOnly, RawReportDataMap> AnnualRawCashFlowReports => _annualRawCashFlowReports;
+
     /// <summary>
     /// The latest period end of any annual or quarterly report kept after V12b (W-5, W-8): every statement type, so a
     /// newer quarter counts even without an annual set. Null when there is no report.
@@ -849,7 +852,7 @@ public class CompanyReport
         bool companyFilesCapExAsInvestments = false;
         foreach ((DateOnly reportDate, CashFlowItem item) in _annualProcessedCashFlowItems)
         {
-            if (!item.HasCapExData && CapExFiledAsInvestments(reportDate, item) is decimal capEx)
+            if (!item.HasCapExData && CapExFiledAsInvestments(_annualRawCashFlowReports[reportDate], item) is decimal capEx)
             {
                 SetCapEx(item, capEx);
                 companyFilesCapExAsInvestments = true;
@@ -862,7 +865,7 @@ public class CompanyReport
         {
             // A year filled above is past this limit already: it has at least half of its D&A as capex.
             if (item.CapEx < 0.25M * (item.DepreciationAndAmortization + item.Depletion)
-                && CapExFiledAsInvestments(reportDate, item) is decimal capEx)
+                && CapExFiledAsInvestments(_annualRawCashFlowReports[reportDate], item) is decimal capEx)
             {
                 SetCapEx(item, item.NetPPEPurchaseAndSale + capEx);
             }
@@ -880,9 +883,8 @@ public class CompanyReport
     /// The investment purchases of a year that look like its capex (negative): the same amount under three keys, where
     /// securities or property companies differ, and 50-200% of D&amp;A. Null otherwise.
     /// </summary>
-    private decimal? CapExFiledAsInvestments(DateOnly reportDate, CashFlowItem item)
+    internal static decimal? CapExFiledAsInvestments(RawReportDataMap statement, CashFlowItem item)
     {
-        RawReportDataMap statement = _annualRawCashFlowReports[reportDate];
         decimal depreciation = item.DepreciationAndAmortization + item.Depletion;
         return depreciation > 0
             && statement["NetInvestmentPropertiesPurchaseAndSale"] is decimal purchases
