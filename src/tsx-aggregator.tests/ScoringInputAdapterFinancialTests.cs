@@ -203,6 +203,49 @@ public class ScoringInputAdapterFinancialTests {
     }
 
     [Fact]
+    public void Build_WhenAFinancialSheetHasOtherCapitalStockButNoPreferredStock_PassesItAsPreferred() {
+        // EQB's limited recourse capital notes are TMX's OtherCapitalStock (Scoring Fixes Plan V15).
+        CompanyReport report = NewReport();
+        AddYear(report, Fy2024, sheet: new[] { ("OtherCapitalStock", 345m) });
+
+        BalanceSheet sheet = Assert.Single(Build(report, TsxFinancialGroup.Bank).AnnualBalanceSheets);
+
+        Assert.Equal(345m, sheet.PreferredValue);
+    }
+
+    [Fact]
+    public void Build_WhenAFinancialSheetHasPreferredStockAndOtherCapitalStock_PassesThePreferredStock() {
+        CompanyReport report = NewReport();
+        AddYear(report, Fy2024, sheet: new[] { ("PreferredStock", 150m), ("OtherCapitalStock", 345m) });
+
+        BalanceSheet sheet = Assert.Single(Build(report, TsxFinancialGroup.Insurer).AnnualBalanceSheets);
+
+        Assert.Equal(150m, sheet.PreferredValue);
+    }
+
+    [Fact]
+    public void Build_WhenOtherCapitalStockIsMostOfAFinancialSheetsEquity_PassesNoPreferred() {
+        // PHYS (Investment): its trust units are tagged OtherCapitalStock, 84-98% of equity.
+        CompanyReport report = NewReport();
+        AddYear(report, Fy2024, equity: 1000m, sheet: new[] { ("OtherCapitalStock", 900m) });
+
+        BalanceSheet sheet = Assert.Single(Build(report, TsxFinancialGroup.Investment).AnnualBalanceSheets);
+
+        Assert.Null(sheet.PreferredValue);
+    }
+
+    [Fact]
+    public void Build_WhenAnOrdinarySheetHasOtherCapitalStock_PassesNoPreferred() {
+        // Only financial groups read OtherCapitalStock as preferred; the ordinary scorecard's book keeps it (V15).
+        CompanyReport report = NewReport();
+        AddYear(report, Fy2024, sheet: new[] { ("OtherCapitalStock", 345m) });
+
+        BalanceSheet sheet = Assert.Single(Build(report, group: null).AnnualBalanceSheets);
+
+        Assert.Null(sheet.PreferredValue);
+    }
+
+    [Fact]
     public void Aggregate_WhenABankHasThreeYears_ComputesTheFinancialFigures() {
         CompanyReport report = NewReport();
         AddYear(report, Fy2022, netIncome: 100m, equity: 1000m);

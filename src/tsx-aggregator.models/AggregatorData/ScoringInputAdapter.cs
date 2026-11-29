@@ -37,9 +37,9 @@ public static class ScoringInputAdapter {
         string currency = (string.IsNullOrWhiteSpace(report.ReportingCurrency) ? listingCurrency : report.ReportingCurrency).Trim().ToUpperInvariant();
         CoreFinancialGroup coreGroup = ToCoreGroup(group);
         IReadOnlyList<AnnualYear> years = Years(report);
-        IReadOnlyList<BalanceSheet> annualSheets = AnnualBalanceSheets(report);
-        RawReportDataMap? newestAnnualSheet = NewestAnnualSheet(report);
         bool financial = coreGroup != CoreFinancialGroup.None;
+        IReadOnlyList<BalanceSheet> annualSheets = AnnualBalanceSheets(report, otherCapitalStockIsPreferred: financial);
+        RawReportDataMap? newestAnnualSheet = NewestAnnualSheet(report);
         bool excludeAoci = coreGroup is CoreFinancialGroup.Bank or CoreFinancialGroup.Lender;
         return new CompanyInput(
             CompanyKey: report.Symbol,
@@ -189,7 +189,14 @@ public static class ScoringInputAdapter {
     /// when a year in between has no net income.
     /// </summary>
     /// <exception cref="InvalidOperationException">The report wasn't processed.</exception>
-    public static IReadOnlyList<BalanceSheet> AnnualBalanceSheets(CompanyReport report) {
+    public static IReadOnlyList<BalanceSheet> AnnualBalanceSheets(CompanyReport report) => AnnualBalanceSheets(report, otherCapitalStockIsPreferred: false);
+
+    /// <summary>
+    /// <see cref="AnnualBalanceSheets(CompanyReport)"/>; with <paramref name="otherCapitalStockIsPreferred"/> (a financial
+    /// group), a sheet without PreferredStock passes its OtherCapitalStock as the preferred value when it is under half of
+    /// the equity (Scoring Fixes Plan V15: EQB's capital notes; <see cref="OtherCapitalStockAsPreferred"/>).
+    /// </summary>
+    private static IReadOnlyList<BalanceSheet> AnnualBalanceSheets(CompanyReport report, bool otherCapitalStockIsPreferred) {
         RequireProcessed(report);
         List<BalanceSheet> sheets = new(report.AnnualRawBalanceSheets.Count);
         RetainedEarningsAnchor? anchor = null;
@@ -214,7 +221,7 @@ public static class ScoringInputAdapter {
                 CurrentDebt: sheet.FirstPresent(CompanyReport.ShortTermDebtKeys) ?? 0m,
                 RetainedEarnings: retainedEarnings,
                 RetainedEarningsEstimated: estimated,
-                PreferredValue: sheet["PreferredStock"],
+                PreferredValue: sheet["PreferredStock"] ?? (otherCapitalStockIsPreferred ? OtherCapitalStockAsPreferred(sheet) : null),
                 Aoci: sheet[CompanyReport.AociKey]));
         }
         return sheets;
@@ -241,6 +248,16 @@ public static class ScoringInputAdapter {
             PreferredValue: null,
             Aoci: null);
     }
+
+    /// <summary>
+    /// A financial sheet's OtherCapitalStock as its preferred value (V15), when it is under half of the sheet's equity;
+    /// null otherwise: a trust's units are tagged so too (PHYS, 84-98% of equity).
+    /// </summary>
+    private static decimal? OtherCapitalStockAsPreferred(RawReportDataMap sheet) =>
+        sheet["OtherCapitalStock"] is decimal other && sheet["StockholdersEquity"] is decimal equity && other < OtherCapitalStockBelowOfEquity * equity ? other : null;
+
+    /// <summary>OtherCapitalStock at or above this share of equity is not preferred (V15; PHYS's units, 84-98%).</summary>
+    private const decimal OtherCapitalStockBelowOfEquity = 0.5m;
 
     /// <summary>Retained earnings at <paramref name="sheetDate"/>: the anchor's less net income minus dividends of each year after the sheet, up to the anchor.</summary>
     private static decimal? EstimateBack(CompanyReport report, RetainedEarningsAnchor anchor, DateOnly sheetDate) {
