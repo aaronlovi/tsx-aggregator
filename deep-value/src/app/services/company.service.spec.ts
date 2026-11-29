@@ -39,11 +39,11 @@ describe('CompanyService', () => {
     it('uses the score, checks and max price computed by the backend', () => {
         const details = fetchDetails(detailsFixture);
 
-        expect(details.overallScore).toBe(12);
+        expect(details.overallScore).toBe(13);
         expect(details.maxPrice).toBe(15);
         expect(details.percentageUpside).toBe(-40);
         expect(details.doesPassCheck_EstNextYearTotalReturn_CashFlow_BigEnough).toBe('Fail');
-        expect(details.doesPassCheck_ROE_FromOwnerEarnings_BigEnough).toBe('Fail');
+        expect(details.doesPassCheck_ROE_FromOwnerEarnings_BigEnough).toBe('Pass'); // exactly 10%: the core's ≥ 10%
         expect(details.doesPassCheck_ROE_FromOwnerEarnings_Consistent).toBe('Pass');
         expect(details.roeOwnerEarningsYearsAbove10).toBe(4);
         expect(details.doesPassCheck_DebtToEquitySmallEnough).toBe('Pass');

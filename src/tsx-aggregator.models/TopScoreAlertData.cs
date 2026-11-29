@@ -42,9 +42,10 @@ public record TopScoreDiff(
 
 public static class TopScoreDiffComputer {
 
-    public static IReadOnlyList<TopScoreCompany> ComputeTopScoreList(IReadOnlyList<CompanyFullDetailReport> reports, DateTimeOffset nowUtc) {
+    /// <summary>The top-score companies (scored, 14+, not stale; the core judged staleness at its scoring date).</summary>
+    public static IReadOnlyList<TopScoreCompany> ComputeTopScoreList(IReadOnlyList<CompanyFullDetailReport> reports) {
         return reports
-            .Where(r => r.IsTopScore(nowUtc))
+            .Where(r => r.IsTopScore)
             .Select(r => new TopScoreCompany(
                 r.InstrumentSymbol,
                 r.CompanyName,

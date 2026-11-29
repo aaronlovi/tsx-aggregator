@@ -107,11 +107,12 @@ describe('CompanyDetailsComponent', () => {
     const rows = Array.from(root.querySelectorAll('.financial-scorecard tbody tr'));
     expect(rows).toHaveLength(16);
     const cells = (i: number) => Array.from(rows[i].querySelectorAll('td')).map(c => c.textContent?.replace(/\s+/g, ' ').trim());
-    expect(cells(0)).toEqual(['1', 'Equity ÷ assets (less segregated funds) ≥ 5%', '6.2%', 'Yes']);
-    expect(cells(1)).toEqual(['2', 'Tangible common equity > $150M', '$1,150,000,000', 'Yes']);
-    expect(cells(2)).toEqual(['3', 'Market cap ≤ tangible book × (lower ROE − 3%) ÷ 7%, at most 3×', '1.26×', 'No']);
+    // The shared core's check names (T8a); T8c shows each check's threshold beside it.
+    expect(cells(0)).toEqual(['1', 'Capital', '6.2%', 'Yes']);
+    expect(cells(1)).toEqual(['2', 'Size', '$1,150,000,000', 'Yes']);
+    expect(cells(2)).toEqual(['3', 'Price', '1.74×', 'No']); // market cap ÷ tangible book, against the 1.38× multiple
     expect(cells(11)[2]).toBe('5 years');
-    expect(cells(15)).toEqual(['16', 'Economic ROE > 10% in all but one of the last years', '3 of 5', 'No']);
+    expect(cells(15)).toEqual(['16', 'Consistency', '3 of 5', 'No']);
     expect(root.querySelector('.score-source')?.textContent?.trim()).toBe('financial scorecard');
     expect(root.querySelector('.ordinary-not-scored')).not.toBeNull();
   });

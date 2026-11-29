@@ -90,7 +90,7 @@ internal class TopScoreAlertService : BackgroundService {
         }
 
         // Step 3: Compute top-score list
-        IReadOnlyList<TopScoreCompany> currentList = TopScoreDiffComputer.ComputeTopScoreList(reports, DateTimeOffset.UtcNow);
+        IReadOnlyList<TopScoreCompany> currentList = TopScoreDiffComputer.ComputeTopScoreList(reports);
 
         _logger.LogInformation("TopScoreAlertService - Found {Count} top-score companies", currentList.Count);
 

@@ -268,10 +268,8 @@ public sealed class StocksDataRequestsProcessorRequestTests : IAsyncLifetime {
         ((decimal)item.FinancialYears[1].AverageCommonEquity).Should().Be(1_000m);
         ((decimal)item.FinancialYears[1].Dividends).Should().Be(35m);
 
-        CompanyFullDetailReport report = CompanyFullDetailReport.FromReplyItem(item);
-        report.FinancialScorecard.Should().NotBeNull();
-        report.FinancialScorecard!.Group.Should().Be(FinancialGroup.Bank);
-        report.FinancialScorecard.EquityToAssetsPct.Should().Be(6.1m);
+        // A report stored without the core's figures: the web API shows it as rebuilding until the requeue (T8a)
+        CompanyFullDetailReport.FromReplyItem(item).ScoringState.Should().Be(ReportScoringState.Rebuilding);
     }
 
     [Fact]
@@ -360,32 +358,6 @@ public sealed class StocksDataRequestsProcessorRequestTests : IAsyncLifetime {
         item.HasRoeOwnerEarningsEquity.Should().BeTrue();
         item.CurrentTotalShareholdersEquity.Should().Be(0);
         item.RoeOwnerEarningsEquity.Should().Be(0);
-    }
-
-    [Fact]
-    public async Task StocksRequest_ChecksComeOutPassFailOrNotAvailable() {
-        // The web API builds the scored report from the reply item: present, zero and missing equity must give the
-        // three check results (W1, B7 sign rule).
-        JsonObject positive = FullReportJson();
-        JsonObject zero = FullReportJson();
-        zero["CurTotalShareholdersEquity"] = 0m;
-        zero["RoeOwnerEarningsEquity"] = 0m;
-        JsonObject missing = FullReportJson();
-        missing["CurTotalShareholdersEquity"] = null;
-        missing["RoeOwnerEarningsEquity"] = null;
-        missing["RoeOwnerEarningsNumerator"] = null;
-        SetupStocks(Dto("POS", positive.ToJsonString()), Dto("ZERO", zero.ToJsonString()), Dto("NONE", missing.ToJsonString()));
-
-        GetStocksDataReply reply = await RequestStocks();
-
-        Dictionary<string, CompanyFullDetailReport> reports = reply.StocksData
-            .ToDictionary(i => i.CompanySymbol, CompanyFullDetailReport.FromReplyItem);
-        reports["POS"].DoesPassCheck_DebtToEquitySmallEnough.Should().Be(CheckResult.Pass);   // 845M / 2.31B = 0.37
-        reports["ZERO"].DoesPassCheck_DebtToEquitySmallEnough.Should().Be(CheckResult.Fail);
-        reports["NONE"].DoesPassCheck_DebtToEquitySmallEnough.Should().Be(CheckResult.NotAvailable);
-        reports["POS"].DoesPassCheck_ROE_FromOwnerEarnings_BigEnough.Should().Be(CheckResult.Pass); // 10.8%
-        reports["ZERO"].DoesPassCheck_ROE_FromOwnerEarnings_BigEnough.Should().Be(CheckResult.Fail);
-        reports["NONE"].DoesPassCheck_ROE_FromOwnerEarnings_BigEnough.Should().Be(CheckResult.NotAvailable);
     }
 
     [Fact]

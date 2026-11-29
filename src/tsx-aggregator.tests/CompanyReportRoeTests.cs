@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
 using FluentAssertions;
+using InnoAndLogic.Scoring.Rules.Aggregation;
+using InnoAndLogic.Scoring.Rules.Options;
 using tsx_aggregator.models;
 
 using static tsx_aggregator.tests.TestDataFactory;
@@ -68,27 +70,23 @@ public class CompanyReportRoeTests {
         report.AddNonAnnualBalanceSheet(date, CreateRawReport(("StockholdersEquity", equity)));
     }
 
-    /// <summary>The processed report as the API reads it back: serialized, parsed, and turned into the detail report.</summary>
+    /// <summary>
+    /// The detail report as the API now builds it (T8a): the adapter and the shared core's Aggregate on the report, then
+    /// Evaluate at $10 a share and the report from its score.
+    /// </summary>
     private static CompanyFullDetailReport DetailOf(
         CompanyReport report,
         int roeConsistencyMinYears = ScoringOptions.DefaultRoeConsistencyMinYears,
         int roeConsistencyWindowYears = ScoringOptions.DefaultRoeConsistencyWindowYears,
         int roeConsistencyMinUsableYears = ScoringOptions.DefaultRoeConsistencyMinUsableYears) {
-        bool ok = ProcessedReportFields.TryParse(JsonSerializer.Serialize(report), out ProcessedReportFields? f);
-        _ = ok.Should().BeTrue();
-        return new CompanyFullDetailReport(
-            exchange: "TSX", companySymbol: "TST", instrumentSymbol: "TST", companyName: "Test Co",
-            instrumentName: "Test Co Common", pricePerShare: 10M, curLongTermDebt: f!.CurLongTermDebt, curShortTermDebt: 0M,
-            curTotalShareholdersEquity: f.CurTotalShareholdersEquity, curBookValue: f.CurBookValue,
-            curNumShares: f.CurNumShares, averageNetCashFlow: f.AverageNetCashFlow,
-            averageOwnerEarnings: f.AverageOwnerEarnings, latestOwnerEarnings: f.LatestOwnerEarnings, latestNetCashFlow: null, curDividendsPaid: f.CurDividendsPaid, averageDividendsPaid: f.CurDividendsPaid,
-            curAdjustedRetainedEarnings: f.CurAdjustedRetainedEarnings, oldestRetainedEarnings: f.OldestRetainedEarnings,
-            numAnnualProcessedCashFlowReports: report.NumAnnualProcessedCashFlowReports,
-            roe: RoeInputs.From(f),
-            scoring: new ScoringOptions {
-                RoeConsistencyMinYears = roeConsistencyMinYears, RoeConsistencyWindowYears = roeConsistencyWindowYears,
-                RoeConsistencyMinUsableYears = roeConsistencyMinUsableYears,
-            });
+        InnoAndLogic.Scoring.Rules.Common.Result<CompanyFigures> figures =
+            ScoringInputAdapter.BuildFigures(report, "TST", sector: null, industry: null, new AggregationRules());
+        _ = figures.IsSuccess.Should().BeTrue(figures.ErrorMessage);
+        var scoring = new ScoringOptions {
+            RoeConsistencyMinYears = roeConsistencyMinYears, RoeConsistencyWindowYears = roeConsistencyWindowYears,
+            RoeConsistencyMinUsableYears = roeConsistencyMinUsableYears,
+        };
+        return ScoredReports.Report(figures.Value!, ScoredReports.Listing("TST", "Test Co", shares: report.CurNumShares), scoring);
     }
 
     [Fact]
@@ -344,11 +342,19 @@ public class CompanyReportRoeTests {
 
     [Fact]
     public void RoeConsistency_ThreeOfLastFive_Fails() {
-        // Exactly 10% does not count (same "> 10%" as checks 14 and 15).
-        CompanyFullDetailReport detail = DetailOf(ReportWithYearlyRoe(0.12m, 0.05m, 0.15m, 0.10m, 0.20m));
+        CompanyFullDetailReport detail = DetailOf(ReportWithYearlyRoe(0.12m, 0.05m, 0.15m, 0.09m, 0.20m));
 
         _ = detail.RoeOwnerEarningsYearsAbove10.Should().Be(3);
         _ = detail.DoesPassCheck_ROE_FromOwnerEarnings_Consistent.Should().Be(CheckResult.Fail);
+    }
+
+    [Fact]
+    public void RoeConsistency_WhenAYearIsExactlyTenPercent_CountsIt() {
+        // The shared core's "≥ 10%" (C-16), as checks 14 and 15; tsx's own rule was "> 10%" until T8a.
+        CompanyFullDetailReport detail = DetailOf(ReportWithYearlyRoe(0.12m, 0.05m, 0.15m, 0.10m, 0.20m));
+
+        Assert.Equal(4, detail.RoeOwnerEarningsYearsAbove10);
+        Assert.Equal(CheckResult.Pass, detail.DoesPassCheck_ROE_FromOwnerEarnings_Consistent);
     }
 
     [Theory]
@@ -377,11 +383,11 @@ public class CompanyReportRoeTests {
 
     [Fact]
     public void RoeConsistency_UsesTheSettings() {
-        CompanyReport report = ReportWithYearlyRoe(0.12m, 0.05m, 0.15m, 0.10m, 0.20m);
+        CompanyReport report = ReportWithYearlyRoe(0.12m, 0.05m, 0.15m, 0.09m, 0.20m);
 
         _ = DetailOf(report, roeConsistencyMinYears: 3).DoesPassCheck_ROE_FromOwnerEarnings_Consistent.Should().Be(CheckResult.Pass);
         _ = DetailOf(report, roeConsistencyMinYears: 2, roeConsistencyWindowYears: 2, roeConsistencyMinUsableYears: 2)
-            .DoesPassCheck_ROE_FromOwnerEarnings_Consistent.Should().Be(CheckResult.Fail); // 20%, 10%: one over
+            .DoesPassCheck_ROE_FromOwnerEarnings_Consistent.Should().Be(CheckResult.Fail); // 20%, 9%: one at 10% or more
         CompanyReport twoYears = ReportWithYearlyRoe(0.20m, 0.20m);
         _ = DetailOf(twoYears, roeConsistencyMinUsableYears: 2)
             .DoesPassCheck_ROE_FromOwnerEarnings_Consistent.Should().Be(CheckResult.Pass); // 2 of 2, needs 1

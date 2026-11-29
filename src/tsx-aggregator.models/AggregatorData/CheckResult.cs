@@ -13,3 +13,13 @@ public enum CheckResult {
     Fail,
     NotAvailable,
 }
+
+/// <summary>The shared core's check outcomes as tsx's <see cref="CheckResult"/>.</summary>
+public static class CheckResults {
+    public static CheckResult From(InnoAndLogic.Scoring.Rules.Common.CheckOutcome outcome) => outcome switch {
+        InnoAndLogic.Scoring.Rules.Common.CheckOutcome.Pass => CheckResult.Pass,
+        InnoAndLogic.Scoring.Rules.Common.CheckOutcome.Fail => CheckResult.Fail,
+        InnoAndLogic.Scoring.Rules.Common.CheckOutcome.NotAvailable => CheckResult.NotAvailable,
+        _ => throw new System.ArgumentOutOfRangeException(nameof(outcome), outcome, "Unknown check outcome."),
+    };
+}

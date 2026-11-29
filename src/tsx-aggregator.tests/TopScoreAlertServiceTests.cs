@@ -24,35 +24,11 @@ public class TopScoreAlertServiceTests {
         CheckIntervalMinutes = 1
     };
 
+    /// <summary>Companies the scoring core scores 16 of 16 at $10 a share (ScoredReports.AllPass), priced by the processor.</summary>
     private static GetStocksDataReply CreateReplyWithItems(params (string symbol, string company)[] items) {
         var reply = new GetStocksDataReply { Success = true };
-        foreach (var (symbol, company) in items) {
-            reply.StocksData.Add(new GetStocksDataReplyItem {
-                Exchange = "TSX",
-                CompanySymbol = symbol.Replace(".TO", ""),
-                InstrumentSymbol = symbol,
-                CompanyName = company,
-                InstrumentName = $"{company} Common Shares",
-                CurrentLongTermDebt = 100_000_000,
-                CurrentTotalShareholdersEquity = 500_000_000,
-                CurrentBookValue = 200_000_000,
-                CurrentNumShares = 10_000_000,
-                AverageNetCashFlow = 60_000_000,
-                AverageOwnerEarnings = 55_000_000,
-                CurrentDividendsPaid = 5_000_000,
-                CurrentAdjustedRetainedEarnings = 50_000_000,
-                OldestRetainedEarnings = 30_000_000,
-                NumAnnualProcessedCashFlowReports = 5,
-                RoeCashFlowNumerator = 60_000_000,
-                RoeCashFlowEquity = 500_000_000,
-                RoeOwnerEarningsNumerator = 55_000_000,
-                RoeOwnerEarningsEquity = 500_000_000,
-                PerSharePrice = 50M
-            });
-            // Check 16 (C16): five years of 20% ROE (OE), so every item scores 16 of 16.
-            for (int year = 2025; year > 2020; year--)
-                reply.StocksData[^1].RoeOwnerEarningsByYear.Add(new AnnualRoe { YearEnd = $"{year}-12-31", Roe = 0.2M });
-        }
+        foreach (var (symbol, company) in items)
+            reply.StocksData.Add(ScoredReports.Item(ScoredReports.AllPass(), symbol, company));
         return reply;
     }
 

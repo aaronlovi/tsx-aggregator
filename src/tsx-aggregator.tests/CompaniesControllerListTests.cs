@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using FluentAssertions;
 using Google.Protobuf.WellKnownTypes;
 using Grpc.Core;
+using InnoAndLogic.Scoring.Rules.Aggregation;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Infrastructure;
@@ -27,13 +28,7 @@ namespace tsx_aggregator.tests;
 public class CompaniesControllerListTests {
     private readonly Mock<StockDataServiceClient> _client = new();
 
-    private static readonly DateTimeOffset Now = new(2026, 11, 23, 17, 0, 0, TimeSpan.Zero);
-
-    private sealed class FixedClock : TimeProvider {
-        public override DateTimeOffset GetUtcNow() => Now;
-    }
-
-    private CompaniesController Controller => new(_client.Object, new FixedClock());
+    private CompaniesController Controller => new(_client.Object);
 
     private static AsyncUnaryCall<T> UnaryCall<T>(T reply) => new(
         Task.FromResult(reply),
@@ -55,9 +50,9 @@ public class CompaniesControllerListTests {
     }
 
     /// <summary>
-    /// A company that passes all 16 checks with the defaults: price 50, 10M shares (market cap 500M), book value 200M,
-    /// equity 500M, long-term debt 100M, dividends 5M. Est. return from cash flow = 100 * (netCashFlow + 5M) / cap,
-    /// from owner earnings = 100 * ownerEarnings / cap; both must stay between 5% and 40% to keep checks 6-9.
+    /// A company the scoring core scores 16 of 16 with the defaults: price 50, 10M shares (market cap 500M), book value 200M,
+    /// equity 500M, long-term debt 100M, average dividends 5M. Est. return from cash flow = 100 * (netCashFlow + 5M) / cap,
+    /// from owner earnings = 100 * ownerEarnings / cap; both must stay at 8% or more and under 40% to keep checks 6-9.
     /// <paramref name="checksLost"/> (0-5) drops checks that do not depend on the returns, one at a time.
     /// </summary>
     private static GetStocksDataReplyItem Item(
@@ -66,38 +61,22 @@ public class CompaniesControllerListTests {
         decimal price = 50M,
         long shares = 10_000_000,
         long netCashFlow = 60_000_000,
-        long ownerEarnings = 55_000_000) {
-        var item = new GetStocksDataReplyItem {
-            Exchange = "TSX",
-            CompanySymbol = symbol,
-            InstrumentSymbol = symbol,
-            CompanyName = $"{symbol} Corp",
-            InstrumentName = $"{symbol} Corp Common Shares",
-            PerSharePrice = price,
-            CurrentNumShares = shares,
-            CurrentLongTermDebt = 100_000_000,
-            CurrentTotalShareholdersEquity = 500_000_000,
-            CurrentBookValue = 200_000_000,
-            AverageNetCashFlow = netCashFlow,
-            AverageOwnerEarnings = ownerEarnings,
-            CurrentDividendsPaid = 5_000_000,
-            CurrentAdjustedRetainedEarnings = 50_000_000,
-            OldestRetainedEarnings = 30_000_000,
-            NumAnnualProcessedCashFlowReports = 5,
-            RoeCashFlowNumerator = 60_000_000,
-            RoeCashFlowEquity = 500_000_000,
-            RoeOwnerEarningsNumerator = 55_000_000,
-            RoeOwnerEarningsEquity = 500_000_000,
+        long ownerEarnings = 55_000_000,
+        DateOnly? newestReport = null) {
+        CompanyFigures figures = ScoredReports.AllPass() with {
+            Equity = 500_000_000m, BookValue = 200_000_000m, LongTermDebt = 100_000_000m, TotalDebt = 100_000_000m,
+            AverageNetCashFlow = netCashFlow, AverageOwnerEarnings = ownerEarnings, AverageDividends = 5_000_000m, LatestDividendsPaid = 5_000_000m,
+            AdjustedRetainedEarnings = 50_000_000m, OldestRetainedEarnings = 30_000_000m,
+            RoeCashFlow = ScoredReports.Roe(12m, 12m, 12m, 12m, 12m, 12m),
+            RoeOwnerEarnings = ScoredReports.Roe(11m, 20m, 20m, 20m, 20m, 20m),
+            NewestReportDate = newestReport ?? new DateOnly(2026, 9, 30),
         };
-        if (checksLost < 5) {
-            for (int year = 2025; year > 2020; year--)
-                item.RoeOwnerEarningsByYear.Add(new AnnualRoe { YearEnd = $"{year}-12-31", Roe = 0.2M });
-        }
-        if (checksLost >= 1) item.NumAnnualProcessedCashFlowReports = 3;          // check 12 fails
-        if (checksLost >= 2) item.OldestRetainedEarnings = 80_000_000;            // check 13 fails
-        if (checksLost >= 3) item.RoeCashFlowNumerator = 10_000_000;              // check 14 fails
-        if (checksLost >= 4) item.RoeOwnerEarningsNumerator = 10_000_000;         // check 15 fails
-        return item;
+        if (checksLost >= 1) figures = figures with { HistoryYears = 3 };                                       // check 12 fails
+        if (checksLost >= 2) figures = figures with { OldestRetainedEarnings = 80_000_000m };                   // check 13 fails
+        if (checksLost >= 3) figures = figures with { RoeCashFlow = ScoredReports.Roe(2m, 2m, 2m, 2m, 2m, 2m) }; // check 14 fails
+        if (checksLost >= 4) figures = figures with { RoeOwnerEarnings = ScoredReports.Roe(2m, 20m, 20m, 20m, 20m, 20m) }; // check 15 fails
+        if (checksLost >= 5) figures = figures with { RoeOwnerEarnings = ScoredReports.Roe(2m) };              // check 16 n/a
+        return ScoredReports.Item(figures, symbol, $"{symbol} Corp", price, shares);
     }
 
     /// <summary>No quote: market cap and both est. returns are null; scores 11 (checks 3 and 6-9 n/a).</summary>
@@ -105,27 +84,12 @@ public class CompaniesControllerListTests {
 
     /// <summary>Priced (cap 10M) but fails or lacks every check: score 0, est. returns null.</summary>
     private static GetStocksDataReplyItem DistressedItem(string symbol) {
-        var item = new GetStocksDataReplyItem {
-            Exchange = "TSX",
-            CompanySymbol = symbol,
-            InstrumentSymbol = symbol,
-            CompanyName = $"{symbol} Corp",
-            InstrumentName = $"{symbol} Corp Common Shares",
-            PerSharePrice = 10M,
-            CurrentNumShares = 1_000_000,
-            CurrentLongTermDebt = 100_000_000,
-            CurrentTotalShareholdersEquity = -1,
-            CurrentBookValue = -1,
-            CurrentDividendsPaid = 0,
-            CurrentAdjustedRetainedEarnings = -1,
-            OldestRetainedEarnings = 5,
-            NumAnnualProcessedCashFlowReports = 0,
-            RoeCashFlowNumerator = 1,
-            RoeCashFlowEquity = -1,
-            RoeOwnerEarningsNumerator = 1,
-            RoeOwnerEarningsEquity = -1,
+        CompanyFigures figures = ScoredReports.AllPass() with {
+            Equity = -1m, BookValue = -1m, LongTermDebt = 100_000_000m, TotalDebt = 100_000_000m, AverageNetCashFlow = null,
+            AverageOwnerEarnings = null, AverageDividends = 0m, AdjustedRetainedEarnings = -1m, OldestRetainedEarnings = 5m, HistoryYears = 0,
+            RoeCashFlow = ScoredReports.Roe(-1m) with { SignFail = true }, RoeOwnerEarnings = ScoredReports.Roe(-1m) with { SignFail = true },
         };
-        return item;
+        return ScoredReports.Item(figures, symbol, $"{symbol} Corp", 10M, 1_000_000);
     }
 
     private static T OkValue<T>(IConvertToActionResult result) {
@@ -190,8 +154,8 @@ public class CompaniesControllerListTests {
         CompanySummaryReport report = OkValue<IEnumerable<CompanySummaryReport>>(await Controller.GetCompanies()).Single();
 
         // Cap 50 * 10M = 500M. CF return 100 * (60M + 5M) / 500M = 13%; OE 100 * 55M / 500M = 11%.
-        // Max price min(3 * 200M, 20 * 65M, 20 * 55M) / 10M = 60; upside (60 - 50) / 50 = 20%.
-        // ROE CF 60M / 500M = 0.12; ROE OE 55M / 500M = 0.11.
+        // Max price min(3 * 200M, 12.5 * 65M, 12.5 * 55M) / 10M = 60; upside (60 - 50) / 50 = 20%.
+        // ROE CF 12% and OE 11% (Item), served as fractions.
         _ = report.Should().Be(new CompanySummaryReport(
             Exchange: "TSX",
             InstrumentSymbol: "LNF",
@@ -595,12 +559,10 @@ public class CompaniesControllerListTests {
 
     [Fact]
     public async Task StaleReports_KeepACompanyOffTheTopList_ButNotOffTheOthers() {
-        // V10: MMP.UN's newest report is from 2022; its score would pair that with today's price.
-        GetStocksDataReplyItem stale = Item("STALE");
-        stale.MostRecentAnnualReportDate = Timestamp.FromDateTimeOffset(Now.AddYears(-4));
-        GetStocksDataReplyItem current = Item("CURR");
-        current.MostRecentAnnualReportDate = Timestamp.FromDateTimeOffset(Now.AddYears(-4));
-        current.MostRecentQuarterlyReportDate = Timestamp.FromDateTimeOffset(Now.AddMonths(-2));
+        // V10 (W-8): MMP.UN's newest report is from 2022; its score would pair that with today's price. The core flags it
+        // at the scoring date (ScoredReports: 2026-11-29).
+        GetStocksDataReplyItem stale = Item("STALE", newestReport: new DateOnly(2022, 11, 29));
+        GetStocksDataReplyItem current = Item("CURR", newestReport: new DateOnly(2026, 9, 30));
         SetupStocksData(stale, current);
 
         IEnumerable<CompanySummaryReport> top = OkValue<IEnumerable<CompanySummaryReport>>(await Controller.GetCompanies());

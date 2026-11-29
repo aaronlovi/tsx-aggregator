@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using FluentAssertions;
+using InnoAndLogic.Scoring.Rules.Aggregation;
 using tsx_aggregator.models;
 
 namespace tsx_aggregator.tests;
@@ -23,103 +24,83 @@ public class CompanyDetailsApiContractTests {
     // ASP.NET Core controllers serialize with JsonSerializerDefaults.Web (camelCase names).
     private static readonly JsonSerializerOptions WebJsonOptions = new(JsonSerializerDefaults.Web) { WriteIndented = true };
 
+    private const decimal M = 1_000_000M;
+
+    private static readonly CompanyListing ExampleListing = new(
+        Exchange: "TSX", CompanySymbol: "EXMP", InstrumentSymbol: "EXMP", CompanyName: "Example Corp", InstrumentName: "Example Corp Common",
+        PricePerShare: 25M, CurNumShares: 50_000_000, NumAnnualProcessedCashFlowReports: 6, ReportingCurrency: "CAD",
+        MostRecentAnnualReportDate: new DateTimeOffset(2025, 12, 31, 0, 0, 0, TimeSpan.Zero),
+        MostRecentQuarterlyReportDate: new DateTimeOffset(2026, 6, 30, 0, 0, 0, TimeSpan.Zero),
+        LastUpdatedDate: new DateTimeOffset(2026, 8, 26, 2, 2, 35, TimeSpan.Zero));
+
+    /// <summary>ROE (OE) of the last five years, most recent first: 12%, 11%, 9%, 13%, 10.5%, so 4 of 5 at 10% or more.</summary>
+    private static RoeYear[] ExampleRoeYears() => [
+        new(new DateOnly(2025, 12, 31), 120M * M, 1_000M * M, 12M),
+        new(new DateOnly(2024, 12, 31), 110M * M, 1_000M * M, 11M),
+        new(new DateOnly(2023, 12, 31), 90M * M, 1_000M * M, 9M),
+        new(new DateOnly(2022, 12, 31), 130M * M, 1_000M * M, 13M),
+        new(new DateOnly(2021, 12, 31), 105M * M, 1_000M * M, 10.5M),
+    ];
+
     /// <summary>
-    /// A fictional company that passes 13 of 16 checks: it fails est. return (CF) > 5% and both ROE checks
-    /// (ROE from owner earnings is exactly 10%, which does not pass "> 10%"), and passes check 16 (4 of 5 years).
+    /// A fictional company, as the shared core scores it: 13 of 16. It fails both est. returns (4.8% and 7.2%, under the
+    /// max price's 8%) and ROE from cash flow (6.7%); ROE from owner earnings is exactly 10%, which passes "≥ 10%"
+    /// (tsx's own rule was "> 10%"); check 16 passes (4 of 5 years).
     /// </summary>
-    internal static CompanyFullDetailReport SampleReport() => new(
-        exchange: "TSX",
-        companySymbol: "EXMP",
-        instrumentSymbol: "EXMP",
-        companyName: "Example Corp",
-        instrumentName: "Example Corp Common",
-        pricePerShare: 25M,
-        curLongTermDebt: 300_000_000M,
-        curShortTermDebt: 0M,
-        curTotalShareholdersEquity: 900_000_000M,
-        curBookValue: 800_000_000M,
-        curNumShares: 50_000_000,
-        averageNetCashFlow: 40_000_000M,
-        averageOwnerEarnings: 90_000_000M,
-        latestOwnerEarnings: 95_000_000M,
-        latestNetCashFlow: 30_000_000M,
-        curDividendsPaid: 20_000_000M,
-        averageDividendsPaid: 20_000_000M,
-        curAdjustedRetainedEarnings: 400_000_000M,
-        oldestRetainedEarnings: 250_000_000M,
-        numAnnualProcessedCashFlowReports: 6,
-        roe: new RoeInputs(
-            // ROE over matched years (B11): 6.7% from cash flow (NCF + dividends), exactly 10% from owner earnings.
-            CashFlowNumerator: 360_000_000M,
-            CashFlowEquity: 5_400_000_000M,
-            OwnerEarningsNumerator: 540_000_000M,
-            OwnerEarningsEquity: 5_400_000_000M,
-            // Check 16 (C16): ROE (OE) of the last five years, most recent first: 12%, 11%, 9%, 13%, 10.5%, so 4 of 5 over 10%.
-            OwnerEarningsByYear: [
-                new AnnualReturnOnEquity(new DateOnly(2025, 12, 31), 0.12M),
-                new AnnualReturnOnEquity(new DateOnly(2024, 12, 31), 0.11M),
-                new AnnualReturnOnEquity(new DateOnly(2023, 12, 31), 0.09M),
-                new AnnualReturnOnEquity(new DateOnly(2022, 12, 31), 0.13M),
-                new AnnualReturnOnEquity(new DateOnly(2021, 12, 31), 0.105M)]),
-        scoring: new ScoringOptions(),
-        mostRecentAnnualReportDate: new DateTimeOffset(2025, 12, 31, 0, 0, 0, TimeSpan.Zero),
-        mostRecentQuarterlyReportDate: new DateTimeOffset(2026, 6, 30, 0, 0, 0, TimeSpan.Zero),
-        lastUpdatedDate: new DateTimeOffset(2026, 8, 26, 2, 2, 35, TimeSpan.Zero),
-        reportingCurrency: "CAD");
+    private static CompanyFigures ExampleFigures() => new() {
+        ReportingCurrency = "CAD",
+        NewestReportDate = new DateOnly(2026, 6, 30),
+        HistoryYears = 6,
+        NewestYearEnd = new DateOnly(2025, 12, 31),
+        LatestBalanceSheetDate = new DateOnly(2026, 6, 30),
+        Equity = 900M * M,
+        BookValue = 800M * M,
+        LongTermDebt = 300M * M,
+        TotalDebt = 300M * M,
+        LatestDividendsPaid = 20M * M,
+        AverageNetCashFlow = 40M * M,
+        AverageDividends = 20M * M,
+        AverageOwnerEarnings = 90M * M,
+        LatestOwnerEarnings = 95M * M,
+        LatestNetCashFlow = 30M * M,
+        NetCashFlowYears = 5,
+        OwnerEarningsYears = 5,
+        // ROE over matched years (B11): 360M ÷ 5,400M from cash flow (NCF + dividends), 540M ÷ 5,400M from owner earnings.
+        RoeCashFlow = new RoeResult(100M * 360M / 5_400M, false, 5, 360M * M, 5_400M * M, []),
+        RoeOwnerEarnings = new RoeResult(10M, false, 5, 540M * M, 5_400M * M, ExampleRoeYears()),
+        AdjustedRetainedEarnings = 400M * M,
+        OldestRetainedEarnings = 250M * M,
+    };
+
+    internal static CompanyFullDetailReport SampleReport() => ScoredReports.Report(ExampleFigures(), ExampleListing);
 
     [Fact]
-    public void SampleReport_ScoresTwelve() {
+    public void SampleReport_ScoresThirteen() {
         CompanyFullDetailReport report = SampleReport();
 
-        // 12 since checks 6 and 7 use the max price's 8% target (2026-11-29; was 13): its owner-earnings return is under 8%
-        _ = report.OverallScore.Should().Be(12);
-        _ = report.DoesPassCheck_EstNextYeartotalReturn_OwnerEarnings_BigEnough.Should().Be(CheckResult.Fail);
-        _ = report.RoeOwnerEarningsYearsAbove10.Should().Be(4);
+        _ = report.OverallScore.Should().Be(13);
         _ = report.DoesPassCheck_EstNextYearTotalReturn_CashFlow_BigEnough.Should().Be(CheckResult.Fail);
+        _ = report.DoesPassCheck_EstNextYeartotalReturn_OwnerEarnings_BigEnough.Should().Be(CheckResult.Fail);
         _ = report.DoesPassCheck_ROE_FromCashFlow_BigEnough.Should().Be(CheckResult.Fail);
-        _ = report.DoesPassCheck_ROE_FromOwnerEarnings_BigEnough.Should().Be(CheckResult.Fail);
+        _ = report.DoesPassCheck_ROE_FromOwnerEarnings_BigEnough.Should().Be(CheckResult.Pass);
+        _ = report.RoeOwnerEarningsYearsAbove10.Should().Be(4);
     }
 
     /// <summary>
-    /// The sample company with no equity (so no book value) and no oldest retained earnings in the source data:
-    /// checks 1, 2, 3, 10, 13, 14 and 15 are NotAvailable, and max price and upside are null (W1). Its current
+    /// The sample company with no equity (so no book value), no latest year and no oldest retained earnings in the source
+    /// data: checks 1, 2, 3, 10, 13, 14 and 15 are NotAvailable, and max price and upside are null (W1). Its current
     /// retained earnings are estimated (decision 23).
     /// </summary>
-    internal static CompanyFullDetailReport MissingDataSampleReport() {
-        CompanyFullDetailReport sample = SampleReport();
-        return new CompanyFullDetailReport(
-            exchange: sample.Exchange,
-            companySymbol: sample.CompanySymbol,
-            instrumentSymbol: sample.InstrumentSymbol,
-            companyName: sample.CompanyName,
-            instrumentName: sample.InstrumentName,
-            pricePerShare: sample.PricePerShare,
-            curLongTermDebt: sample.CurLongTermDebt,
-            curShortTermDebt: 0M,
-            curTotalShareholdersEquity: null,
-            curBookValue: null,
-            curNumShares: sample.CurNumShares,
-            averageNetCashFlow: sample.AverageNetCashFlow,
-            averageOwnerEarnings: sample.AverageOwnerEarnings,
-            latestOwnerEarnings: null,
-            latestNetCashFlow: null,
-            curDividendsPaid: sample.CurDividendsPaid,
-            averageDividendsPaid: sample.CurDividendsPaid,
-            curAdjustedRetainedEarnings: sample.CurAdjustedRetainedEarnings,
-            oldestRetainedEarnings: null,
-            numAnnualProcessedCashFlowReports: sample.NumAnnualProcessedCashFlowReports,
-            roe: new RoeInputs(
-                CashFlowNumerator: sample.RoeCashFlowNumerator,
-                CashFlowEquity: null,
-                OwnerEarningsNumerator: sample.RoeOwnerEarningsNumerator,
-                OwnerEarningsEquity: null,
-                OwnerEarningsByYear: sample.RoeOwnerEarningsByYear),
-            scoring: new ScoringOptions(),
-            mostRecentAnnualReportDate: sample.MostRecentAnnualReportDate,
-            mostRecentQuarterlyReportDate: sample.MostRecentQuarterlyReportDate,
-            lastUpdatedDate: sample.LastUpdatedDate,
-            curRetainedEarningsEstimated: true);
-    }
+    internal static CompanyFullDetailReport MissingDataSampleReport() => ScoredReports.Report(ExampleFigures() with {
+        Equity = null,
+        BookValue = null,
+        LatestOwnerEarnings = null,
+        LatestNetCashFlow = null,
+        OldestRetainedEarnings = null,
+        CurrentRetainedEarningsEstimated = true,
+        RoeCashFlow = RoeResult.Empty,
+        RoeOwnerEarnings = new RoeResult(null, false, 5, 540M * M, 0M, ExampleRoeYears()),
+    }, ExampleListing with { ReportingCurrency = null });
 
     [Fact]
     public void MissingDataSampleReport_HasNotAvailableChecks() {
@@ -132,43 +113,54 @@ public class CompanyDetailsApiContractTests {
 
     /// <summary>
     /// V5: a fictional bank on the financial scorecard, 13 of 16. Lower earnings 133M (economic), ROE 12.7%: it fails
-    /// check 3 (market cap 2,000M over 1,150M x 1.38), check 7 (6.65%, not over 8%) and check 16 (two years of 8% economic ROE).
+    /// check 3 (market cap 2,000M over 1,150M × 1.38), check 7 (6.65%, under 8%) and check 16 (3 of 5 years).
     /// </summary>
     internal static CompanyFullDetailReport FinancialSampleReport() {
-        const decimal m = 1_000_000M;
-        CompanyFullDetailReport sample = SampleReport();
-        FinancialYear[] years = [
-            new(new DateOnly(2021, 10, 31), 140M * m, 80M * m, 950M * m, 45M * m),
-            new(new DateOnly(2022, 10, 31), 145M * m, 80M * m, 1_000M * m, 48M * m),
-            new(new DateOnly(2023, 10, 31), 150M * m, 160M * m, 1_050M * m, 50M * m),
-            new(new DateOnly(2024, 10, 31), 155M * m, 170M * m, 1_100M * m, 52M * m),
-            new(new DateOnly(2025, 10, 31), 160M * m, 175M * m, 1_150M * m, 55M * m),
-        ];
-        return new CompanyFullDetailReport(
-            exchange: "TSX", companySymbol: "XBNK", instrumentSymbol: "XBNK", companyName: "Example Bank", instrumentName: "Example Bank Common",
-            pricePerShare: 40M,
-            curLongTermDebt: 20_000M * m,
-            curShortTermDebt: 0M,
-            curTotalShareholdersEquity: 1_250M * m,
-            curBookValue: 1_150M * m,
-            curNumShares: 50_000_000,
-            averageNetCashFlow: -300M * m,
-            averageOwnerEarnings: -250M * m,
-            latestOwnerEarnings: null,
-            latestNetCashFlow: null,
-            curDividendsPaid: 55M * m,
-            averageDividendsPaid: 50M * m,
-            curAdjustedRetainedEarnings: 700M * m,
-            oldestRetainedEarnings: 400M * m,
-            numAnnualProcessedCashFlowReports: 5,
-            roe: new RoeInputs(null, null, null, null, []),
-            scoring: new ScoringOptions(),
-            mostRecentAnnualReportDate: new DateTimeOffset(2025, 10, 31, 0, 0, 0, TimeSpan.Zero),
-            mostRecentQuarterlyReportDate: new DateTimeOffset(2026, 7, 31, 0, 0, 0, TimeSpan.Zero),
-            lastUpdatedDate: sample.LastUpdatedDate,
-            reportingCurrency: "CAD",
-            financialGroup: FinancialGroup.Bank,
-            financialInputs: new FinancialInputs(years, 6.2M, 1_150M * m));
+        CompanyFigures figures = ExampleFigures() with {
+            Group = InnoAndLogic.Scoring.Rules.Common.FinancialGroup.Bank,
+            NewestReportDate = new DateOnly(2026, 7, 31),
+            HistoryYears = 5,
+            Equity = 1_250M * M,
+            BookValue = 1_150M * M,
+            LongTermDebt = 20_000M * M,
+            TotalDebt = 20_000M * M,
+            AverageNetCashFlow = -300M * M,
+            AverageOwnerEarnings = -250M * M,
+            LatestOwnerEarnings = null,
+            LatestNetCashFlow = null,
+            LatestDividendsPaid = 55M * M,
+            AverageDividends = 50M * M,
+            RoeCashFlow = RoeResult.Empty,
+            RoeOwnerEarnings = RoeResult.Empty,
+            AdjustedRetainedEarnings = 700M * M,
+            OldestRetainedEarnings = 400M * M,
+            Financial = new FinancialFigures {
+                AverageNetIncome = 150M * M,
+                AverageEconomicEarnings = 133M * M,
+                AverageCommonDividends = 50M * M,
+                LatestNetIncome = 160M * M,
+                LowerEarnings = 133M * M,
+                RoeNetIncome = new RoeResult(100M * 150M / 1_050M, false, 5, 750M * M, 5_250M * M, []),
+                RoeEconomic = new RoeResult(100M * 133M / 1_050M, false, 5, 665M * M, 5_250M * M, []),
+                BookMultiple = (100M * 133M / 1_050M - 3M) / 7M,
+                Payout = 50M / 133M,
+                Quality = 133M / 150M,
+                QualityYears = 5,
+                Growth = 0.1329904232466M,
+                GrowthYears = 5,
+                ConsistencyYears = 5,
+                ConsistencyPassingYears = 3,
+                EquityToAssetsPct = 6.2M,
+                TangibleCommonEquity = 1_150M * M,
+            },
+        };
+        CompanyListing listing = ExampleListing with {
+            CompanySymbol = "XBNK", InstrumentSymbol = "XBNK", CompanyName = "Example Bank", InstrumentName = "Example Bank Common",
+            PricePerShare = 40M, NumAnnualProcessedCashFlowReports = 5,
+            MostRecentAnnualReportDate = new DateTimeOffset(2025, 10, 31, 0, 0, 0, TimeSpan.Zero),
+            MostRecentQuarterlyReportDate = new DateTimeOffset(2026, 7, 31, 0, 0, 0, TimeSpan.Zero),
+        };
+        return ScoredReports.Report(figures, listing);
     }
 
     [Fact]

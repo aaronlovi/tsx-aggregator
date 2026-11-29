@@ -2,81 +2,28 @@
 using System.Collections.Generic;
 using System.Linq;
 using FluentAssertions;
+using InnoAndLogic.Scoring.Rules.Aggregation;
 using tsx_aggregator.models;
 
 namespace tsx_aggregator.tests;
 
 public class TopScoreDiffComputerTests {
-    private static readonly DateTimeOffset Now = new(2026, 11, 23, 17, 0, 0, TimeSpan.Zero);
-
-    /// <summary>
-    /// Creates a CompanyFullDetailReport that passes all 16 checks (OverallScore == 16).
-    /// </summary>
+    /// <summary>A company scored by the core that passes all 16 checks at $10 a share (ScoredReports.AllPass).</summary>
     private static CompanyFullDetailReport MakeTopScoreCompany(
-        string symbol, string name, decimal roeEachYear = 0.2m, decimal oldestRetainedEarnings = 30_000_000M, int numYears = 5,
-        DateTimeOffset? annual = null, DateTimeOffset? quarterly = null) {
-        return new CompanyFullDetailReport(
-            exchange: "TSX",
-            companySymbol: symbol.Replace(".TO", ""),
-            instrumentSymbol: symbol,
-            companyName: name,
-            instrumentName: $"{name} Common Shares",
-            pricePerShare: 50M,
-            curLongTermDebt: 100_000_000M,
-            curShortTermDebt: 0M,
-            curTotalShareholdersEquity: 500_000_000M,
-            curBookValue: 200_000_000M,
-            curNumShares: 10_000_000,
-            averageNetCashFlow: 60_000_000M,
-            averageOwnerEarnings: 55_000_000M, latestOwnerEarnings: null, latestNetCashFlow: null,
-            curDividendsPaid: 5_000_000M,
-            averageDividendsPaid: 5_000_000M,
-            curAdjustedRetainedEarnings: 50_000_000M,
-            oldestRetainedEarnings: oldestRetainedEarnings,
-            numAnnualProcessedCashFlowReports: numYears,
-            roe: new RoeInputs(
-                CashFlowNumerator: 60_000_000M,
-                CashFlowEquity: 500_000_000M,
-                OwnerEarningsNumerator: 55_000_000M,
-                OwnerEarningsEquity: 500_000_000M,
-                OwnerEarningsByYear: TestDataFactory.ConsistentRoeYears(roeEachYear)),
-            scoring: new ScoringOptions(),
-            mostRecentAnnualReportDate: annual,
-            mostRecentQuarterlyReportDate: quarterly);
+        string symbol, string name, decimal roePctEachYear = 20m, decimal oldestRetainedEarnings = 100_000_000M, int historyYears = 5,
+        DateOnly? newestReport = null) {
+        CompanyFigures figures = ScoredReports.AllPass() with {
+            RoeOwnerEarnings = ScoredReports.Roe(15m, roePctEachYear, roePctEachYear, roePctEachYear, roePctEachYear, roePctEachYear),
+            OldestRetainedEarnings = oldestRetainedEarnings,
+            HistoryYears = historyYears,
+            NewestReportDate = newestReport,
+        };
+        return ScoredReports.Report(figures, ScoredReports.Listing(symbol, name));
     }
 
-    /// <summary>
-    /// Creates a CompanyFullDetailReport that fails multiple checks (low score).
-    /// PricePerShare=0 means CurMarketCap=0, failing price-dependent checks.
-    /// </summary>
-    private static CompanyFullDetailReport MakeLowScoreCompany(string symbol, string name) {
-        return new CompanyFullDetailReport(
-            exchange: "TSX",
-            companySymbol: symbol.Replace(".TO", ""),
-            instrumentSymbol: symbol,
-            companyName: name,
-            instrumentName: $"{name} Common Shares",
-            pricePerShare: 0M,
-            curLongTermDebt: 100_000_000M,
-            curShortTermDebt: 0M,
-            curTotalShareholdersEquity: 500_000_000M,
-            curBookValue: 200_000_000M,
-            curNumShares: 10_000_000,
-            averageNetCashFlow: 40_000_000M,
-            averageOwnerEarnings: 35_000_000M, latestOwnerEarnings: null, latestNetCashFlow: null,
-            curDividendsPaid: 5_000_000M,
-            averageDividendsPaid: 5_000_000M,
-            curAdjustedRetainedEarnings: 50_000_000M,
-            oldestRetainedEarnings: 30_000_000M,
-            numAnnualProcessedCashFlowReports: 5,
-            roe: new RoeInputs(
-                CashFlowNumerator: 40_000_000M,
-                CashFlowEquity: 500_000_000M,
-                OwnerEarningsNumerator: 35_000_000M,
-                OwnerEarningsEquity: 500_000_000M,
-                OwnerEarningsByYear: TestDataFactory.ConsistentRoeYears()),
-            scoring: new ScoringOptions());
-    }
+    /// <summary>A company that fails most checks, with no quote (price 0: no market cap).</summary>
+    private static CompanyFullDetailReport MakeLowScoreCompany(string symbol, string name) =>
+        ScoredReports.Report(ScoredReports.LowScore(), ScoredReports.Listing(symbol, name, price: 0M));
 
     /// <summary>
     /// Helper to create a TopScoreCompany with default financial data for diff tests.
@@ -98,7 +45,7 @@ public class TopScoreDiffComputerTests {
         };
 
         // Act
-        var result = TopScoreDiffComputer.ComputeTopScoreList(reports, Now);
+        var result = TopScoreDiffComputer.ComputeTopScoreList(reports);
 
         // Assert
         _ = result.Should().HaveCount(2);
@@ -108,7 +55,7 @@ public class TopScoreDiffComputerTests {
 
     [Fact]
     public void ComputeTopScoreList_WithEmptyInput_ReturnsEmptyList() {
-        var result = TopScoreDiffComputer.ComputeTopScoreList([], Now);
+        var result = TopScoreDiffComputer.ComputeTopScoreList([]);
         _ = result.Should().BeEmpty();
     }
 
@@ -119,7 +66,7 @@ public class TopScoreDiffComputerTests {
             MakeLowScoreCompany("DEF.TO", "DEF Inc")
         };
 
-        var result = TopScoreDiffComputer.ComputeTopScoreList(reports, Now);
+        var result = TopScoreDiffComputer.ComputeTopScoreList(reports);
         _ = result.Should().BeEmpty();
     }
 
@@ -131,7 +78,7 @@ public class TopScoreDiffComputerTests {
             MakeTopScoreCompany("MMM.TO", "MMM Ltd")
         };
 
-        var result = TopScoreDiffComputer.ComputeTopScoreList(reports, Now);
+        var result = TopScoreDiffComputer.ComputeTopScoreList(reports);
         _ = result.Should().HaveCount(3);
         _ = result[0].InstrumentSymbol.Should().Be("AAA.TO");
         _ = result[1].InstrumentSymbol.Should().Be("MMM.TO");
@@ -141,7 +88,7 @@ public class TopScoreDiffComputerTests {
     [Fact]
     public void ComputeTopScoreList_PopulatesFinancialFields() {
         var report = MakeTopScoreCompany("ABC.TO", "ABC Corp");
-        var result = TopScoreDiffComputer.ComputeTopScoreList([report], Now);
+        var result = TopScoreDiffComputer.ComputeTopScoreList([report]);
 
         _ = result.Should().HaveCount(1);
         _ = result[0].PricePerShare.Should().Be(report.PricePerShare);
@@ -159,7 +106,7 @@ public class TopScoreDiffComputerTests {
         var report = MakeLowScoreCompany("ABC.TO", "ABC Corp");
         _ = report.OverallScore.Should().BeLessThan(ScoringOptions.TopScoreCutoff, "a company with no price data cannot reach the top-score cutoff");
 
-        var result = TopScoreDiffComputer.ComputeTopScoreList([report], Now);
+        var result = TopScoreDiffComputer.ComputeTopScoreList([report]);
         _ = result.Should().BeEmpty();
     }
 
@@ -514,32 +461,28 @@ public class TopScoreDiffComputerTests {
     public void ComputeTopScoreList_CutoffIs14Of16() {
         // C16 (decision 28): check 16 fails (5% every year) -> 15; plus check 13 (retained earnings fell) -> 14;
         // plus check 12 (3 years of history) -> 13.
-        CompanyFullDetailReport fifteen = MakeTopScoreCompany("FIF.TO", "Fifteen", roeEachYear: 0.05m);
-        CompanyFullDetailReport fourteen = MakeTopScoreCompany("FOU.TO", "Fourteen", roeEachYear: 0.05m, oldestRetainedEarnings: 60_000_000M);
-        CompanyFullDetailReport thirteen = MakeTopScoreCompany("THI.TO", "Thirteen", roeEachYear: 0.05m, oldestRetainedEarnings: 60_000_000M, numYears: 3);
+        CompanyFullDetailReport fifteen = MakeTopScoreCompany("FIF.TO", "Fifteen", roePctEachYear: 5m);
+        CompanyFullDetailReport fourteen = MakeTopScoreCompany("FOU.TO", "Fourteen", roePctEachYear: 5m, oldestRetainedEarnings: 600_000_000M);
+        CompanyFullDetailReport thirteen = MakeTopScoreCompany("THI.TO", "Thirteen", roePctEachYear: 5m, oldestRetainedEarnings: 600_000_000M, historyYears: 3);
         _ = new[] { fifteen.OverallScore, fourteen.OverallScore, thirteen.OverallScore }.Should().Equal(15, 14, 13);
 
-        IReadOnlyList<TopScoreCompany> list = TopScoreDiffComputer.ComputeTopScoreList([fifteen, fourteen, thirteen], Now);
+        IReadOnlyList<TopScoreCompany> list = TopScoreDiffComputer.ComputeTopScoreList([fifteen, fourteen, thirteen]);
 
         _ = list.Select(c => c.InstrumentSymbol).Should().BeEquivalentTo(["FIF.TO", "FOU.TO"]);
     }
 
-    // V10: newest report, annual or quarterly, older than 18 months keeps a company off the top list.
+    // V10 (W-8): a newest kept report older than 18 months before the scoring date (2026-11-29) keeps a company off the
+    // top list; the core judges it.
     [Theory]
-    [InlineData("2025-12-31", "2026-06-30", true)]
-    [InlineData("2022-12-31", "2026-06-30", true)]   // a current quarterly report is enough
-    [InlineData("2025-12-31", "2022-06-30", true)]   // and so is a current annual one
-    [InlineData("2022-12-31", "2023-06-30", false)]  // both old
-    [InlineData("2022-12-31", null, false)]          // a fund without quarterly reports
-    [InlineData(null, "2023-06-30", false)]
-    [InlineData("2025-05-23", null, true)]           // exactly 18 months, to the day
-    [InlineData("2025-05-22", null, false)]
-    [InlineData(null, null, true)]                   // no dates: unknown, not stale
-    public void ComputeTopScoreList_LeavesOutCompaniesWithStaleReports(string? annual, string? quarterly, bool listed) {
-        static DateTimeOffset? Date(string? d) => d is null ? null : new DateTimeOffset(DateTime.Parse(d, System.Globalization.CultureInfo.InvariantCulture), TimeSpan.Zero);
-        CompanyFullDetailReport report = MakeTopScoreCompany("FUND", "Fund", annual: Date(annual), quarterly: Date(quarterly));
+    [InlineData("2026-06-30", true)]
+    [InlineData("2025-05-29", true)]   // exactly 18 months, to the day
+    [InlineData("2025-05-28", false)]
+    [InlineData(null, true)]           // no date: unknown, not stale
+    public void ComputeTopScoreList_LeavesOutCompaniesWithStaleReports(string? newest, bool listed) {
+        CompanyFullDetailReport report = MakeTopScoreCompany("FUND", "Fund",
+            newestReport: newest is null ? null : DateOnly.Parse(newest, System.Globalization.CultureInfo.InvariantCulture));
 
-        IReadOnlyList<TopScoreCompany> list = TopScoreDiffComputer.ComputeTopScoreList([report], Now);
+        IReadOnlyList<TopScoreCompany> list = TopScoreDiffComputer.ComputeTopScoreList([report]);
 
         list.Any().Should().Be(listed);
         report.OverallScore.Should().Be(16, "staleness does not change the score");
