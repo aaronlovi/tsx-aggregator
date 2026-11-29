@@ -338,12 +338,15 @@ public class StocksDataRequestsProcessor : BackgroundService, IStocksDataRequest
         }
     }
 
-    private static GetStocksDataReplyItem BuildReplyItem(string exchange, ProcessedFullInstrumentReportDto dto, ProcessedReportFields reported, ScoringOptions scoring) {
-        // In the currency the price is in (X1)
-        ProcessedReportFields fields = reported.InListingCurrency(dto.InstrumentSymbol, scoring, dto.ReportingCurrencyOverride);
+    /// <summary>
+    /// The reply item's listing fields and the old figure fields (until T11 removes them). The old figures are as
+    /// reported, not converted (X1 is gone: the core converts, in <c>Score</c>), so <c>CurrencyRate</c> is 1;
+    /// <c>ReportingCurrency</c> is the effective one, the override where TMX's tag is wrong.
+    /// </summary>
+    private static GetStocksDataReplyItem BuildReplyItem(string exchange, ProcessedFullInstrumentReportDto dto, ProcessedReportFields fields, ScoringOptions scoring) {
         var item = new GetStocksDataReplyItem() {
-            ReportingCurrency = fields.ReportingCurrency ?? string.Empty,
-            CurrencyRate = reported.CurrencyRate(dto.InstrumentSymbol, scoring, dto.ReportingCurrencyOverride),
+            ReportingCurrency = dto.ReportingCurrencyOverride ?? fields.ReportingCurrency ?? string.Empty,
+            CurrencyRate = 1M,
             Exchange = exchange,
             CompanySymbol = dto.CompanySymbol,
             InstrumentSymbol = dto.InstrumentSymbol,

@@ -116,22 +116,10 @@ internal sealed class OpsContext : IDisposable {
         if (decimal.TryParse(Configuration[$"{ScoringOptions.Scoring}:{nameof(ScoringOptions.MaxPriceTargetReturnPct)}"],
                 NumberStyles.Number, CultureInfo.InvariantCulture, out decimal targetReturnPct))
             scoring.MaxPriceTargetReturnPct = targetReturnPct;
-        if (bool.TryParse(Configuration[$"{ScoringOptions.Scoring}:{nameof(ScoringOptions.ConvertToListingCurrency)}"], out bool convert))
-            scoring.ConvertToListingCurrency = convert;
-        if (ReadDecimal(nameof(ScoringOptions.CadPerUsd)) is decimal cadPerUsd)
-            scoring.CadPerUsd = cadPerUsd;
-        if (ReadDecimal(nameof(ScoringOptions.CadPerAud)) is decimal cadPerAud)
-            scoring.CadPerAud = cadPerAud;
-        if (ReadDecimal(nameof(ScoringOptions.CadPerEur)) is decimal cadPerEur)
-            scoring.CadPerEur = cadPerEur;
         if (scoring.Validate() is string error)
             throw new UsageException(error);
         return scoring;
     }
-
-    private decimal? ReadDecimal(string scoringKey) =>
-        decimal.TryParse(Configuration[$"{ScoringOptions.Scoring}:{scoringKey}"], NumberStyles.Number, CultureInfo.InvariantCulture, out decimal value)
-            ? value : null;
 
     public void Dispose() => LoggerFactory.Dispose();
 }

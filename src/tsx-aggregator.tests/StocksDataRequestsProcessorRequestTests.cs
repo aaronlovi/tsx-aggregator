@@ -221,20 +221,19 @@ public sealed class StocksDataRequestsProcessorRequestTests : IAsyncLifetime {
     }
 
     [Fact]
-    public async Task StocksRequest_UsdReporter_FiguresComeInTheListingCurrency() {
-        // X1: NMR.UN trades in CAD; its report is in USD, converted at the default 1.40.
+    public async Task StocksRequest_WhenAUsdReporterListsInCad_SendsTheOldFiguresUnconverted() {
+        // T8b: the old reply fields are no longer converted (X1 is gone; the core converts with fx_rates), until T11
+        // removes them. NMR trades in CAD; its report is in USD.
         JsonObject json = FullReportJson();
         json["ReportingCurrency"] = "USD";
 
         GetStocksDataReplyItem item = await RequestSingleItem(json);
 
-        item.CurrentTotalShareholdersEquity.Should().Be(3_234_700_000); // 2,310,500,000 (rounded when read) x 1.40
-        item.CurrentBookValue.Should().Be(2_523_080_000);
-        item.CurrentLongTermDebt.Should().Be(1_183_000_000);
-        item.AverageOwnerEarnings.Should().Be(277_200_000);
-        item.CurrentNumShares.Should().Be(182_400_000);
-        item.ReportingCurrency.Should().Be("USD");
-        ((decimal)item.CurrencyRate).Should().Be(1.40m);
+        Assert.Equal(2_310_500_000, item.CurrentTotalShareholdersEquity); // rounded when read
+        Assert.Equal(845_000_000, item.CurrentLongTermDebt);
+        Assert.Equal(182_400_000, item.CurrentNumShares);
+        Assert.Equal("USD", item.ReportingCurrency);
+        Assert.Equal(1m, (decimal)item.CurrencyRate);
     }
 
     private static JsonObject FinancialJson() {
@@ -273,15 +272,15 @@ public sealed class StocksDataRequestsProcessorRequestTests : IAsyncLifetime {
     }
 
     [Fact]
-    public async Task StocksRequest_Financial_InputsInTheListingCurrency() {
+    public async Task StocksRequest_WhenAFinancialReportsInUsd_SendsItsInputsUnconverted() {
         JsonObject json = FinancialJson();
         json["ReportingCurrency"] = "USD";
         SetupStocks(Dto("BNK", json.ToJsonString()) with { Sector = "Finance", Industry = "Insurance" });
-        GetStocksDataReplyItem item = (await RequestStocks()).StocksData.Should().ContainSingle().Subject;
+        GetStocksDataReplyItem item = Assert.Single((await RequestStocks()).StocksData);
 
-        item.FinancialGroup.Should().Be("Insurer");
-        ((decimal)item.FinancialTangibleCommonEquity).Should().Be(1_330m);
-        ((decimal)item.FinancialYears[1].NetIncome).Should().Be(168.7m);
+        Assert.Equal("Insurer", item.FinancialGroup);
+        Assert.Equal(950m, (decimal)item.FinancialTangibleCommonEquity);
+        Assert.Equal(120.5m, (decimal)item.FinancialYears[1].NetIncome);
     }
 
     [Fact]
@@ -295,16 +294,16 @@ public sealed class StocksDataRequestsProcessorRequestTests : IAsyncLifetime {
     }
 
     [Fact]
-    public async Task StocksRequest_CurrencyOverride_ConvertsAndShowsTheOverride() {
+    public async Task StocksRequest_WhenTheCurrencyIsOverridden_SendsTheOverrideWithTheFiguresUnconverted() {
         // HMMC's sheets say CAD; it reports in USD (reporting_currency_overrides, read with the report)
         JsonObject json = FullReportJson();
         json["ReportingCurrency"] = "CAD";
         SetupStocks(Dto("HMMC", json.ToJsonString()) with { InstrumentSymbol = "HMMC", ReportingCurrencyOverride = "USD" });
-        GetStocksDataReplyItem item = (await RequestStocks()).StocksData.Should().ContainSingle().Subject;
+        GetStocksDataReplyItem item = Assert.Single((await RequestStocks()).StocksData);
 
-        item.CurrentLongTermDebt.Should().Be(1_183_000_000);
-        item.ReportingCurrency.Should().Be("USD");
-        ((decimal)item.CurrencyRate).Should().Be(1.40m);
+        Assert.Equal(845_000_000, item.CurrentLongTermDebt);
+        Assert.Equal("USD", item.ReportingCurrency);
+        Assert.Equal(1m, (decimal)item.CurrencyRate);
     }
 
     [Fact]

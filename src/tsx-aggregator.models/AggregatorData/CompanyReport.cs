@@ -66,8 +66,7 @@ public class CompanyReport
 
     /// <summary>
     /// The currency of the most recent balance sheet (e.g. "CAD", "USD"); null if not known (raw reports stored before
-    /// review X1). The web API's figures are converted from it into the listing currency (X1,
-    /// <see cref="ProcessedReportFields.InListingCurrency"/>).
+    /// review X1). The shared core converts the figures from it into the listing currency, at fx_rates' month-end rate.
     /// </summary>
     public string? ReportingCurrency { get; private set; }
     public string Symbol { get; init; }

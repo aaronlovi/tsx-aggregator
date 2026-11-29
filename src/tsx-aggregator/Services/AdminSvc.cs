@@ -329,6 +329,11 @@ internal sealed class AdminSvc : AdminService.AdminServiceBase {
         return currencies;
     }
 
+    /// <summary>The currencies an override may name: CAD (the pivot) and the series the FX service fetches into fx_rates.</summary>
+    private static readonly IReadOnlyList<string> CurrenciesWithRatesInOrder = [FxSources.PivotCurrency, .. FxRateRefresher.DefaultCurrencies];
+
+    private static readonly HashSet<string> CurrenciesWithRates = new(CurrenciesWithRatesInOrder, StringComparer.Ordinal);
+
     public override async Task<SetCurrencyOverrideReply> SetCurrencyOverride(SetCurrencyOverrideRequest request, ServerCallContext context) {
         CancellationToken ct = context.CancellationToken;
         string symbol = request.InstrumentSymbol.Trim().ToUpperInvariant();
@@ -336,8 +341,8 @@ internal sealed class AdminSvc : AdminService.AdminServiceBase {
         string reason = request.Reason.Trim();
         bool clear = currency.Length == 0;
 
-        if (!clear && !ScoringOptions.CurrenciesWithRates.Contains(currency))
-            return new SetCurrencyOverrideReply { Success = false, ErrorMessage = $"{currency} has no rate: use one of {string.Join(", ", ScoringOptions.CurrenciesWithRates)}" };
+        if (!clear && !CurrenciesWithRates.Contains(currency))
+            return new SetCurrencyOverrideReply { Success = false, ErrorMessage = $"{currency} has no rate: use one of {string.Join(", ", CurrenciesWithRatesInOrder)}" };
         if (!clear && reason.Length == 0)
             return new SetCurrencyOverrideReply { Success = false, ErrorMessage = "Give a reason (where the currency was checked)" };
 

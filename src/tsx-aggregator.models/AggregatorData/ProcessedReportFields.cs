@@ -40,61 +40,6 @@ public sealed record ProcessedReportFields(
     /// <summary>The financial scorecard's inputs (V5); null in reports written before it.</summary>
     public FinancialInputs? Financial { get; init; }
 
-    /// <summary>
-    /// X1: the figures in the currency <paramref name="instrumentSymbol"/> trades in, at <paramref name="scoring"/>'s rates.
-    /// The share count, the ROE by year (ratios) and <see cref="ReportingCurrency"/> stay as they are. Unchanged when the
-    /// conversion is off, the reporting currency is not known or has no rate, or it is the listing currency.
-    /// </summary>
-    public ProcessedReportFields InListingCurrency(string instrumentSymbol, ScoringOptions scoring, string? currencyOverride = null) {
-        string? currency = EffectiveCurrency(scoring, currencyOverride);
-        ProcessedReportFields shown = currency == ReportingCurrency ? this : this with { ReportingCurrency = currency };
-        decimal rate = CurrencyRate(instrumentSymbol, scoring, currencyOverride);
-        if (rate == 1M)
-            return shown;
-
-        long Convert(long amount) => (long)Math.Round(amount * rate);
-        long? ConvertOptional(long? amount) => amount is long a ? Convert(a) : null;
-        return shown with {
-            CurTotalShareholdersEquity = ConvertOptional(CurTotalShareholdersEquity),
-            CurGoodwill = Convert(CurGoodwill),
-            CurIntangibles = Convert(CurIntangibles),
-            CurLongTermDebt = Convert(CurLongTermDebt),
-            CurShortTermDebt = Convert(CurShortTermDebt),
-            CurDividendsPaid = ConvertOptional(CurDividendsPaid),
-            AverageDividendsPaid = ConvertOptional(AverageDividendsPaid),
-            CurAdjustedRetainedEarnings = ConvertOptional(CurAdjustedRetainedEarnings),
-            OldestRetainedEarnings = ConvertOptional(OldestRetainedEarnings),
-            CurBookValue = ConvertOptional(CurBookValue),
-            AverageNetCashFlow = ConvertOptional(AverageNetCashFlow),
-            AverageOwnerEarnings = ConvertOptional(AverageOwnerEarnings),
-            LatestOwnerEarnings = ConvertOptional(LatestOwnerEarnings),
-            LatestNetCashFlow = ConvertOptional(LatestNetCashFlow),
-            RoeCashFlowNumerator = ConvertOptional(RoeCashFlowNumerator),
-            RoeCashFlowEquity = ConvertOptional(RoeCashFlowEquity),
-            RoeOwnerEarningsNumerator = ConvertOptional(RoeOwnerEarningsNumerator),
-            RoeOwnerEarningsEquity = ConvertOptional(RoeOwnerEarningsEquity),
-            Financial = Financial?.Times(rate),
-        };
-    }
-
-    /// <summary>
-    /// X1: units of the listing currency per unit of the reporting currency, as <see cref="InListingCurrency"/> converts;
-    /// 1 when the figures are not converted.
-    /// </summary>
-    public decimal CurrencyRate(string instrumentSymbol, ScoringOptions scoring, string? currencyOverride = null) =>
-        scoring.ConvertToListingCurrency
-            && scoring.CadPer(EffectiveCurrency(scoring, currencyOverride)) is decimal cadPerReported
-            && scoring.CadPer(ListingCurrency(instrumentSymbol)) is decimal cadPerListed
-                ? cadPerReported / cadPerListed
-                : 1M;
-
-    /// <summary>
-    /// The reporting currency, or the override where TMX's tag is wrong (HMMC; reporting_currency_overrides); the
-    /// override applies only while converting.
-    /// </summary>
-    private string? EffectiveCurrency(ScoringOptions scoring, string? currencyOverride) =>
-        scoring.ConvertToListingCurrency && currencyOverride is not null ? currencyOverride : ReportingCurrency;
-
     /// <summary>A ".U" instrument trades in US dollars on the TSX (FFH.U, CEF.U); the rest, ".UN" units too, in CAD.</summary>
     public static string ListingCurrency(string instrumentSymbol) =>
         instrumentSymbol.EndsWith(".U", StringComparison.Ordinal) ? "USD" : "CAD";

@@ -1,5 +1,4 @@
 using System.Collections.Generic;
-using System.Linq;
 
 namespace tsx_aggregator.models;
 
@@ -30,16 +29,5 @@ public sealed record FinancialYear(
 public sealed record FinancialInputs(
     IReadOnlyList<FinancialYear> Years,
     decimal? EquityToAssetsPct,
-    decimal? TangibleCommonEquity) {
+    decimal? TangibleCommonEquity);
 
-    /// <summary>The amounts times <paramref name="rate"/> (X1); the ratio stays.</summary>
-    public FinancialInputs Times(decimal rate) => this with {
-        Years = [.. Years.Select(y => y with {
-            NetIncome = y.NetIncome * rate,
-            EconomicEarnings = y.EconomicEarnings * rate,
-            AverageCommonEquity = y.AverageCommonEquity * rate,
-            Dividends = y.Dividends * rate,
-        })],
-        TangibleCommonEquity = TangibleCommonEquity * rate,
-    };
-}

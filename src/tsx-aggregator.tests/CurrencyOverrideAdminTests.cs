@@ -114,8 +114,20 @@ public class CurrencyOverrideAdminTests {
     }
 
     [Theory]
+    [InlineData("GBP")]
+    [InlineData("HKD")]
+    [InlineData("CAD")]
+    public async Task SetCurrencyOverride_WhenTheCoreFetchesRatesForTheCurrency_AcceptsIt(string currency) {
+        // T8b: the currencies with rates are CAD and the core's fx_rates series, no longer X1's four
+        SetCurrencyOverrideReply reply = await Set("HMMC", currency);
+
+        Assert.True(reply.Success, reply.ErrorMessage);
+        Assert.Equal([(7L, (string?)currency, "USD since 2025-12-31")], _writes);
+    }
+
+    [Theory]
     [InlineData("XYZ", "USD", "reason", "not a listed instrument")]
-    [InlineData("HMMC", "GBP", "reason", "no rate")]
+    [InlineData("HMMC", "JPY", "reason", "no rate")]
     [InlineData("HMMC", "US", "reason", "no rate")]
     [InlineData("HMMC", "USD", " ", "reason")]
     public async Task Set_Rejects(string symbol, string currency, string reason, string message) {

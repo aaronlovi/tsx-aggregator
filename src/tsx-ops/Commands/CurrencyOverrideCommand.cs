@@ -39,7 +39,7 @@ internal sealed class CurrencyOverrideCommand : ICommand {
         running. A change applies the next time the company's report is read: no rebuild.
 
           show                List the overrides
-          set                 Set <symbol>'s reporting currency: CAD, USD, AUD or EUR
+          set                 Set <symbol>'s reporting currency: CAD or one of the eight FX series (see fx-refresh)
           clear               Remove <symbol>'s override: TMX's tag is used again
           --reason <text>     Required with set: where the currency was checked
           --execute           Apply the change. Without it, set and clear only report what they would do

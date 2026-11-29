@@ -75,18 +75,6 @@ public class ProcessedReportFieldsTests {
     }
 
     [Fact]
-    public void InListingCurrency_ConvertsTheFinancialInputs() {
-        var financial = new FinancialInputs([new FinancialYear(new DateOnly(2025, 12, 31), 100m, 80m, 1_000m, 40m)], 6m, 900m);
-        var fields = new ProcessedReportFields(1, 1, 0, 0, 0, null, null, null, null, null, null, ReportingCurrency: "USD") { Financial = financial };
-
-        FinancialInputs converted = fields.InListingCurrency("ABC", new ScoringOptions { CadPerUsd = 1.5m }).Financial!;
-
-        _ = converted.Years.Should().Equal(new FinancialYear(new DateOnly(2025, 12, 31), 150m, 120m, 1_500m, 60m));
-        _ = converted.TangibleCommonEquity.Should().Be(1_350m);
-        _ = converted.EquityToAssetsPct.Should().Be(6m, "a ratio");
-    }
-
-    [Fact]
     public void TryParse_AverageDividends_ReadsIt() {
         string json = CompleteJson.Replace("\"CurDividendsPaid\": 2.5", "\"CurDividendsPaid\": 2.5, \"AverageDividendsPaid\": 40.4");
         _ = ProcessedReportFields.TryParse(json, out ProcessedReportFields? fields).Should().BeTrue();
