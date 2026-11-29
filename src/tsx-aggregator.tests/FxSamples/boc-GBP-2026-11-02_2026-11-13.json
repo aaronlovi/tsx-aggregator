@@ -1,0 +1,76 @@
+{
+    "terms": {
+        "url": "https://www.bankofcanada.ca/terms/"
+    },
+    "seriesDetail": {
+        "FXGBPCAD": {
+            "label": "GBP/CAD",
+            "description": "Daily average exchange rate of the UK pound sterling in Canadian dollars.",
+            "dimension": {
+                "key": "d",
+                "name": "Date"
+            },
+            "dateFormat": "daily",
+            "metadata": {
+                "unit": "Canadian dollars per UK pound sterling",
+                "frequency": "Business daily"
+            }
+        }
+    },
+    "observations": [
+        {
+            "d": "2026-11-02",
+            "FXGBPCAD": {
+                "v": "1.8752"
+            }
+        },
+        {
+            "d": "2026-11-03",
+            "FXGBPCAD": {
+                "v": "1.8779"
+            }
+        },
+        {
+            "d": "2026-11-04",
+            "FXGBPCAD": {
+                "v": "1.8811"
+            }
+        },
+        {
+            "d": "2026-11-05",
+            "FXGBPCAD": {
+                "v": "1.8841"
+            }
+        },
+        {
+            "d": "2026-11-06",
+            "FXGBPCAD": {
+                "v": "1.8857"
+            }
+        },
+        {
+            "d": "2026-11-09",
+            "FXGBPCAD": {
+                "v": "1.8954"
+            }
+        },
+        {
+            "d": "2026-11-10",
+            "FXGBPCAD": {
+                "v": "1.8939"
+            }
+        },
+        {
+            "d": "2026-11-12",
+            "FXGBPCAD": {
+                "v": "1.8874"
+            }
+        },
+        {
+            "d": "2026-11-13",
+            "FXGBPCAD": {
+                "v": "1.8848"
+            }
+        }
+    ]
+}

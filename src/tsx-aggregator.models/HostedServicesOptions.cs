@@ -24,4 +24,7 @@ public class HostedServicesOptions {
 
     [Required(ErrorMessage = "RunTopScoreAlertService is required in the HostedServices section of the configuration")]
     public bool? RunTopScoreAlertService { get; set; }
+
+    [Required(ErrorMessage = "RunFxRateService is required in the HostedServices section of the configuration")]
+    public bool? RunFxRateService { get; set; }
 }

@@ -53,6 +53,7 @@ services:
       HostedServices__RunAggregator: ${RUN_AGGREGATOR:-true}
       HostedServices__RunQuoteService: ${RUN_QUOTE_SERVICE:-true}
       HostedServices__RunTopScoreAlertService: ${RUN_TOP_SCORE_ALERT_SERVICE:-true}
+      HostedServices__RunFxRateService: ${RUN_FX_RATE_SERVICE:-true}
       AlertSettings__SmtpUsername: ${SMTP_USERNAME:-}
       AlertSettings__SmtpPassword: ${SMTP_PASSWORD:-}
       AlertSettings__SenderEmail: ${ALERT_SENDER_EMAIL:-}

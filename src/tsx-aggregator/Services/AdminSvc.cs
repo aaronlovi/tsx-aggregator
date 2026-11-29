@@ -47,6 +47,7 @@ internal sealed class AdminSvc : AdminService.AdminServiceBase {
             bool running = service.ServiceName switch {
                 "Aggregator" => options.RunAggregator ?? false,
                 "RawCollector" => options.RunRawCollector ?? false,
+                FxRates.FxRateService.Name => options.RunFxRateService ?? false,
                 _ => false,
             };
             if (running)

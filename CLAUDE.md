@@ -102,6 +102,7 @@ Each can be toggled on/off via `HostedServices` in appsettings.json:
 - **QuoteService** (`QuotesService/`) -- Fetches stock prices from Google Sheets every 2 hours and caches them in memory.
 - **SearchService** (`SearchService/`) -- Builds trie data structures from company names and symbols, rebuilt every 5 minutes. Returns up to 5 prefix-match results.
 - **StocksDataRequestsProcessor** (`Services/`) -- Handles incoming gRPC requests.
+- **FxRateService** (`FxRates/`) -- Every 6 hours (and at start-up) fetches the last 10 days of FX rates against CAD (Bank of Canada; Frankfurter/ECB for a currency it fails for) into `scoring_shared.fx_rates` with the shared core's refresher (`FxRates` settings). Pausable as `FxRates`. Off in appsettings.json, on in the compose stack (`RUN_FX_RATE_SERVICE`).
 
 ### Shared Libraries
 

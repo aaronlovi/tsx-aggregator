@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
 using dbm_persistence;
+using InnoAndLogic.Scoring.Data.Fx;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Microsoft.Extensions.Configuration;
@@ -11,7 +12,9 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Npgsql;
 using Serilog;
+using tsx_aggregator.FxRates;
 using tsx_aggregator.models;
 using tsx_aggregator.Raw;
 using tsx_aggregator.Services;
@@ -91,7 +94,8 @@ public class Program {
                 // from configuration when the application starts.
                 _ = services
                     .AddValidatedOptions<GoogleCredentialsOptions>(context.Configuration, GoogleCredentialsOptions.GoogleCredentials)
-                    .AddValidatedOptions<HostedServicesOptions>(context.Configuration, HostedServicesOptions.HostedServices);
+                    .AddValidatedOptions<HostedServicesOptions>(context.Configuration, HostedServicesOptions.HostedServices)
+                    .AddValidatedOptions<FxRatesOptions>(context.Configuration, FxRatesOptions.FxRates);
 
                 _ = services
                     .AddHttpClient()
@@ -115,10 +119,12 @@ public class Program {
                     .AddSingleton<IPausableService>(p => p.GetRequiredService<RawCollector>())
                     .AddSingleton<IEventQueueWaker>(p => p.GetRequiredService<Aggregator>());
 
-                if (DoesConfigContainConnectionString(context.Configuration))
+                if (DoesConfigContainConnectionString(context.Configuration)) {
                     _ = services.AddSingleton<IDbmService, DbmService>();
-                else
+                    AddFxRateService(services, context.Configuration);
+                } else {
                     _ = services.AddSingleton<IDbmService, DbmInMemory>();
+                }
 
                 var serviceProvider = services.BuildServiceProvider();
                 var hostedServicesOptions = serviceProvider.GetRequiredService<IOptions<HostedServicesOptions>>().Value;
@@ -144,6 +150,13 @@ public class Program {
 
                 if (hostedServicesOptions.RunTopScoreAlertService ?? false)
                     _ = services.AddHostedService(p => p.GetRequiredService<TopScoreAlertService>());
+
+                if (hostedServicesOptions.RunFxRateService ?? false) {
+                    if (DoesConfigContainConnectionString(context.Configuration))
+                        _ = services.AddHostedService(p => p.GetRequiredService<FxRateService>());
+                    else
+                        Log.Warning("HostedServices:RunFxRateService is on, but there is no database: the FX rate service doesn't run");
+                }
 
                 _ = services.AddGrpc();
             })
@@ -171,6 +184,31 @@ public class Program {
         return host;
     }
 
+    /// <summary>
+    /// The FX rate service and what it needs: the shared core's fetchers (each with its own HTTP client and timeout), the
+    /// store on a data source of the tsx-scraper database, and the refresher. Only with a database: the rates live in
+    /// its scoring_shared schema.
+    /// </summary>
+    private static void AddFxRateService(IServiceCollection services, IConfiguration configuration) {
+        // The timeout from the validated options (FxRates:HttpTimeoutSeconds).
+        static void SetTimeout(IServiceProvider p, System.Net.Http.HttpClient client) =>
+            client.Timeout = TimeSpan.FromSeconds(p.GetRequiredService<IOptions<FxRatesOptions>>().Value.HttpTimeoutSeconds);
+        _ = services.AddHttpClient(FxSources.BankOfCanada).ConfigureHttpClient(SetTimeout);
+        _ = services.AddHttpClient(FxSources.Frankfurter).ConfigureHttpClient(SetTimeout);
+        _ = services
+            .AddSingleton(_ => NpgsqlDataSource.Create(configuration.GetConnectionString(IDbmService.TsxScraperConnStringName)!))
+            .AddSingleton(TimeProvider.System)
+            .AddSingleton(p => {
+                var http = p.GetRequiredService<System.Net.Http.IHttpClientFactory>();
+                return new FxRateRefresher(
+                    new BankOfCanadaFetcher(http.CreateClient(FxSources.BankOfCanada)),
+                    new FrankfurterFetcher(http.CreateClient(FxSources.Frankfurter)),
+                    new FxRateStore(p.GetRequiredService<NpgsqlDataSource>()));
+            })
+            .AddSingleton<FxRateService>()
+            .AddSingleton<IPausableService>(p => p.GetRequiredService<FxRateService>());
+    }
+
     private static bool DoesConfigContainConnectionString(IConfiguration configuration)
         => configuration.GetConnectionString(IDbmService.TsxScraperConnStringName) is not null;
 
@@ -178,6 +216,7 @@ public class Program {
         logger.LogInformation("==========BEGIN CRITICAL CONFIGURATION==========");
         LogConfigSection(config, logger, GoogleCredentialsOptions.GoogleCredentials);
         LogConfigSection(config, logger, HostedServicesOptions.HostedServices);
+        LogConfigSection(config, logger, FxRatesOptions.FxRates);
         LogConfigSection(config, logger, AlertSettingsOptions.AlertSettings);
         LogConfigSection(config, logger, ScoringOptions.Scoring);
         LogConfigSection(config, logger, ScraperOptions.Scraper);
