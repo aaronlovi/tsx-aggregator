@@ -6,7 +6,10 @@
 FROM mcr.microsoft.com/dotnet/sdk:10.0.103 AS build
 WORKDIR /src
 COPY . .
-RUN dotnet publish tsx-aggregator/tsx-aggregator.csproj -c Release -o /app
+# NuGet's package folder is a BuildKit cache shared by both .NET images (id tsx-nuget): a rebuild downloads only
+# new or changed packages, not every package each time (it is not part of the image). `docker builder prune` empties it.
+RUN --mount=type=cache,id=tsx-nuget,target=/root/.nuget/packages \
+    dotnet publish tsx-aggregator/tsx-aggregator.csproj -c Release -o /app
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0
 # Google Chrome stable for the RawCollector (Ubuntu's chromium package is a snap stub that does not run in a container).
