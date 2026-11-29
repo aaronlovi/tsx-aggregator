@@ -87,4 +87,18 @@ describe('CompanyListComponent', () => {
       expect(component.isStale(daysAgo(20))).toBe(false);
     });
   });
+
+  it('shows rebuilding or failed instead of a score for a company not scored yet', () => {
+    const row = (symbol: string, scoringState: string) => new CompanySummary({
+      exchange: 'TSX', instrumentSymbol: symbol, companyName: symbol + ' Corp', pricePerShare: 25, overallScore: 0, notAvailableCount: 16, scoringState,
+    });
+    companyServiceSpy.getCompanies.mockReturnValue(of([row('AAA', 'Rebuilding'), row('BBB', 'Failed')]));
+
+    fixture.detectChanges();
+
+    const scores = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('.overall-score'))
+      .map(cell => cell.textContent?.replace(/\s+/g, ' ').trim());
+    expect(scores).toEqual(['rebuilding', 'failed']);
+    fixture.destroy();
+  });
 });

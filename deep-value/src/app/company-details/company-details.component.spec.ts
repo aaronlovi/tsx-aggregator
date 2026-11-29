@@ -108,14 +108,16 @@ describe('CompanyDetailsComponent', () => {
     expect(rows).toHaveLength(16);
     const cells = (i: number) => Array.from(rows[i].querySelectorAll('td')).map(c => c.textContent?.replace(/\s+/g, ' ').trim());
     // The shared core's check names (T8a); T8c shows each check's threshold beside it.
-    expect(cells(0)).toEqual(['1', 'Capital', '6.2%', 'Yes']);
-    expect(cells(1)).toEqual(['2', 'Size', '$1,150,000,000', 'Yes']);
-    expect(cells(2)).toEqual(['3', 'Price', '1.74×', 'No']); // market cap ÷ tangible book, against the 1.38× multiple
-    expect(cells(8)).toEqual(['9', 'Payout', '0.38', 'Yes']); // a ratio, like its threshold ≤ 0.7
-    expect(cells(11)[2]).toBe('5 years');
-    expect(cells(15)).toEqual(['16', 'Consistency', '3 of 5', 'No']);
+    // The shared core's check names and thresholds (T8a, T8c), the threshold in the figure's unit
+    expect(cells(0)).toEqual(['1', 'Capital', '≥ 5%', '6.2%', 'Yes']);
+    expect(cells(1)).toEqual(['2', 'Size', '> 187.5 million CAD', '$1,150,000,000', 'Yes']);
+    expect(cells(2)).toEqual(['3', 'Price', '≤ 1.38×', '1.74×', 'No']); // market cap ÷ tangible book, against the 1.38× multiple
+    expect(cells(8)).toEqual(['9', 'Payout', '≤ 0.7', '0.38', 'Yes']); // a ratio, like its threshold
+    expect(cells(11).slice(2)).toEqual(['≥ 4 years', '5 years', 'Yes']);
+    expect(cells(15)).toEqual(['16', 'Consistency', '≥ 4 of 5 years', '3 of 5', 'No']);
     expect(root.querySelector('.score-source')?.textContent?.trim()).toBe('financial scorecard');
-    expect(root.querySelector('.ordinary-not-scored')).not.toBeNull();
+    expect(root.querySelector('.ordinary-not-scored')?.textContent?.trim()).toBe('Scored on the financial scorecard below.');
+    expect(root.querySelectorAll('.ordinary-check-row')).toHaveLength(0); // its ordinary checks are n/a: hidden
   });
 
   it('has no financial scorecard for other companies', () => {
@@ -137,18 +139,31 @@ describe('CompanyDetailsComponent', () => {
     fixture.detectChanges();
 
     const first = (fixture.nativeElement as HTMLElement).querySelector('.financial-scorecard tbody tr');
-    expect(Array.from(first!.querySelectorAll('td')).slice(2).map(c => c.textContent?.trim())).toEqual(['n/a', 'n/a']);
+    expect(Array.from(first!.querySelectorAll('td')).slice(3).map(c => c.textContent?.trim())).toEqual(['n/a', 'n/a']);
   });
 
-  it('says when the figures were converted from the reporting currency', () => {
-    const details = { ...detailsFixture, reportingCurrency: 'USD', currencyRate: 1.4 } as CompanyDetails;
+  const converted = { ...detailsFixture, reportingCurrency: 'USD', currencyRate: 1.3712, currencyRateDate: '2026-10-30',
+    currencyRateSource: 'boc', displayCurrency: 'CAD' } as CompanyDetails;
+
+  function currencyNote(details: CompanyDetails): string | undefined {
     companyServiceSpy.getCompanyDetails.mockReturnValue(of(details));
-
     fixture.detectChanges();
+    return (fixture.nativeElement as HTMLElement).querySelector('.currency-note')?.textContent?.replace(/\s+/g, ' ').trim();
+  }
 
-    const note = (fixture.nativeElement as HTMLElement).querySelector('.currency-note');
-    expect(note?.textContent?.replace(/\s+/g, ' ').trim())
-      .toBe('Reported in USD; figures converted at 1.40 into the currency of the price.');
+  it('says when the figures were converted, at which month-end rate and from the Bank of Canada', () => {
+    expect(currencyNote(converted))
+      .toBe('Reported in USD; figures converted into CAD at 1.3712, the month-end rate of 2026-10-30 from the Bank of Canada.');
+  });
+
+  it('names the ECB when the rate came from the fallback', () => {
+    expect(currencyNote({ ...converted, currencyRateSource: 'frankfurter-ecb' }))
+      .toBe('Reported in USD; figures converted into CAD at 1.3712, the month-end rate of 2026-10-30 from the European Central Bank (via Frankfurter).');
+  });
+
+  it('says when no rate was found, so the figures stay in the reporting currency', () => {
+    expect(currencyNote({ ...detailsFixture, reportingCurrency: 'GBP', fxMissing: true, displayCurrency: 'GBP' } as CompanyDetails))
+      .toBe('Reported in GBP; no exchange rate into the currency of the price was found, so the figures are in GBP and the checks against the price are n/a.');
   });
 
   it('has no currency note when the figures were not converted', () => {
@@ -208,5 +223,57 @@ describe('CompanyDetailsComponent', () => {
     expect(component.checkLabel('NotAvailable')).toBe('n/a');
     expect(component.checkClass('Fail')).toEqual({ no: true, na: false });
     expect(component.checkClass('NotAvailable')).toEqual({ no: false, na: true });
+  });
+
+  // T8c: the ordinary checks' tooltips from the core's thresholds; rows hidden unless the ordinary scorecard is the score
+
+  it('takes each ordinary check\'s tooltip from the core\'s threshold', () => {
+    companyServiceSpy.getCompanyDetails.mockReturnValue(of(detailsFixture as CompanyDetails));
+    fixture.detectChanges();
+
+    expect(component.ordinaryTooltip(1)).toBe('Is debt-to-equity < 0.5? Debt is long-term debt plus debt due within a year.');
+    expect(component.ordinaryTooltip(2)).toBe('Is book value > 187.5 million CAD? The floor is 150 million US dollars, in the currency of the price.');
+    expect(component.ordinaryTooltip(6)).toContain('≥ 8%');
+    expect(component.ordinaryTooltip(8)).toContain('< 40%');
+    expect(component.ordinaryTooltip(12)).toBe('Have there been ≥ 4 years of annual reports?');
+    expect(component.ordinaryTooltip(14)).toContain('≥ 10%');
+    expect(component.ordinaryTooltip(14)).toContain('net cash flow plus dividends');
+    expect(component.ordinaryTooltip(15)).toContain('≥ 10%');
+    expect(component.ordinaryTooltip(16)).toContain('≥ 4 of 5 years ≥ 10%');
+    const tooltips = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('.ordinary-check-row span'))
+      .map(span => (span as unknown as { matTooltip?: string }).matTooltip);
+    expect(tooltips).toContain(component.ordinaryTooltip(2));
+    expect(tooltips.join(' ')).not.toContain('$150 million');
+    expect((fixture.nativeElement as HTMLElement).querySelectorAll('.ordinary-check-row')).toHaveLength(4);
+  });
+
+  it('shows rebuilding instead of a score for a company not scored yet', () => {
+    companyServiceSpy.getCompanyDetails.mockReturnValue(of({ ...detailsFixture, scoringState: 'Rebuilding', ordinaryCheckThresholds: null,
+      overallScore: 0, notAvailableCount: 16 } as CompanyDetails));
+    fixture.detectChanges();
+
+    const root = fixture.nativeElement as HTMLElement;
+    expect(root.querySelector('.ordinary-not-scored')?.textContent?.trim()).toBe('Not scored yet: this company\'s figures are being rebuilt.');
+    expect(root.querySelector('.overall-score')?.textContent?.replace(/\s+/g, ' ').trim()).toBe('rebuilding');
+    expect(root.querySelectorAll('.ordinary-check-row')).toHaveLength(0);
+  });
+
+  it('shows failed instead of a score for a company the core refused', () => {
+    companyServiceSpy.getCompanyDetails.mockReturnValue(of({ ...detailsFixture, scoringState: 'Failed', ordinaryCheckThresholds: null,
+      overallScore: 0, notAvailableCount: 16 } as CompanyDetails));
+    fixture.detectChanges();
+
+    const root = fixture.nativeElement as HTMLElement;
+    expect(root.querySelector('.ordinary-not-scored')?.textContent?.trim()).toBe('Not scored: the scoring core refused this company\'s data.');
+    expect(root.querySelector('.overall-score')?.textContent?.replace(/\s+/g, ' ').trim()).toBe('failed');
+  });
+
+  it('shows the score of an ordinary company with its n/a count', () => {
+    companyServiceSpy.getCompanyDetails.mockReturnValue(of(missingDataFixture as CompanyDetails));
+    fixture.detectChanges();
+
+    const score = (fixture.nativeElement as HTMLElement).querySelector('.overall-score');
+    expect(score?.querySelector('strong')?.textContent?.trim()).toBe('7 / 16');
+    expect(score?.querySelector('.na-count')?.textContent?.trim()).toBe('(7 n/a)'); // spaced by its margin
   });
 });

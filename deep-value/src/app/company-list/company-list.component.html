@@ -100,10 +100,14 @@
     <!-- Overall Score Column -->
     <ng-container matColumnDef="overallScore">
       <th mat-header-cell *matHeaderCellDef class="data-table__header data-table__header--numeric">Overall Score</th>
-      <td mat-cell *matCellDef="let company" class="data-table__cell data-table__cell--numeric">
-        {{ company.overallScore }}
-        @if (company.notAvailableCount > 0) {
-          <span class="na-count" matTooltip="Checks with missing source data earn no point.">({{ company.notAvailableCount }} n/a)</span>
+      <td mat-cell *matCellDef="let company" class="data-table__cell data-table__cell--numeric overall-score">
+        @if (company.scoringState === 'Rebuilding' || company.scoringState === 'Failed') {
+          <span class="not-scored" [matTooltip]="company.scoringState === 'Rebuilding' ? 'Not scored yet: the figures are being rebuilt.' : 'Not scored: the scoring core refused this company\'s data.'">{{ company.scoringState === 'Rebuilding' ? 'rebuilding' : 'failed' }}</span>
+        } @else {
+          {{ company.overallScore }}
+          @if (company.notAvailableCount > 0) {
+            <span class="na-count" matTooltip="Checks with missing source data earn no point.">({{ company.notAvailableCount }} n/a)</span>
+          }
         }
       </td>
     </ng-container>

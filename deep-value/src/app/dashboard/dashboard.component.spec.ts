@@ -91,4 +91,26 @@ describe('DashboardComponent', () => {
         expect(mockCompanyService.getDashboardStats).toHaveBeenCalledTimes(1);
         expect(mockCompanyService.getDashboardAggregates).toHaveBeenCalledTimes(1);
     });
+
+    it('shows the rebuilding and failed counts, and that the est. returns are the ordinary scorecard\'s', () => {
+        fixture.detectChanges();
+
+        const root = fixture.nativeElement as HTMLElement;
+        const stats = Array.from(root.querySelectorAll('.dashboard__stat')).map(s =>
+            s.querySelector('.dashboard__stat-value')?.textContent?.trim() + ' ' + s.querySelector('.dashboard__stat-label')?.textContent?.trim());
+        expect(stats).toContain('3 Rebuilding');
+        expect(stats).toContain('1 Failed');
+        expect(root.querySelector('.dashboard__stat-note')?.textContent?.trim())
+            .toBe('Est. returns are the ordinary scorecard\'s: banks, lenders, insurers and investment companies have none.');
+    });
+
+    it('leaves out rebuilding and failed counts of 0', () => {
+        mockCompanyService.getDashboardAggregates.mockReturnValue(of(new DashboardAggregates(
+            500, 0, 0, 450, 50, 5, 12.34, 8.76, 10.50, 7.25, 1234567890, [], [])));
+        fixture.detectChanges();
+
+        const labels = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('.dashboard__stat-label')).map(l => l.textContent?.trim());
+        expect(labels).not.toContain('Rebuilding');
+        expect(labels).not.toContain('Failed');
+    });
 });

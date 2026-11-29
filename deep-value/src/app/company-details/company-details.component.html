@@ -22,10 +22,8 @@
       <a [href]="'https://www.google.com/finance/quote/' + instrumentSymbol + ':TSE'" target="_blank" rel="noopener noreferrer">Google Finance</a>
       <a [href]="'https://money.tmx.com/en/quote/' + instrumentSymbol" target="_blank" rel="noopener noreferrer">TMX Money</a>
     </div>
-    @if (companyDetails.currencyRate !== 1) {
-      <div class="currency-note">
-        Reported in {{ companyDetails.reportingCurrency }}; figures converted at {{ companyDetails.currencyRate | number:'1.2-4' }} into the currency of the price.
-      </div>
+    @if (currencyNote(); as note) {
+      <div class="currency-note">{{ note }}</div>
     }
     <div class="table-container">
       <table class="mat-table data-table">
@@ -90,16 +88,14 @@
             {{ companyDetails.lastUpdatedDate ? (companyDetails.lastUpdatedDate | relativeTime:now) : '—' }}
           </td>
         </tr>
-        <!-- Scores -->
-        <tr class="mat-row data-table__row data-table__row--alternating">
+        <!-- Scores: the ordinary checks only when they are the score (a financial or unscored company has them n/a) -->
+        @if (companyDetails.ordinaryCheckThresholds) {
+        <tr class="mat-row data-table__row data-table__row--alternating ordinary-check-row">
           <th class="mat-header-cell data-table__header data-table__header--caption-cell" colspan="2" rowspan="5">
             Scores
-            @if (companyDetails.financialScorecard) {
-              <div class="ordinary-not-scored">Not the score of this company: see the financial scorecard below.</div>
-            }
           </th>
           <th class="mat-header-cell data-table__header">
-            <span matTooltip="Is Debt-to-Equity &lt; 0.5?">
+            <span [matTooltip]="ordinaryTooltip(1)">
               Debt-to-Equity Small Enough?
             </span>
           </th>
@@ -108,7 +104,7 @@
             {{ checkLabel(companyDetails.doesPassCheck_DebtToEquitySmallEnough) }}
           </td>
           <th class="mat-header-cell data-table__header">
-            <span matTooltip="Is Debt To Book Ratio &lt; 1.0? Debt is long-term debt plus debt due within a year.">
+            <span [matTooltip]="ordinaryTooltip(10)">
               Debt-to-Book Small Enough?
             </span>
           </th>
@@ -117,7 +113,7 @@
             {{ checkLabel(companyDetails.doesPassCheck_DebtToBookRatioSmallEnough) }}
           </td>
           <th class="mat-header-cell data-table__header">
-            <span matTooltip="Is Book Value &gt; $150 million?">
+            <span [matTooltip]="ordinaryTooltip(2)">
               Book Value Big Enough?
             </span>
           </th>
@@ -126,7 +122,7 @@
             {{ checkLabel(companyDetails.doesPassCheck_BookValueBigEnough) }}
           </td>
           <th class="mat-header-cell data-table__header">
-            <span matTooltip="Is Price-to-Book &lt;&equals; 3.0">
+            <span [matTooltip]="ordinaryTooltip(3)">
               Price-to-Book Small Enough?
             </span>
           </th>
@@ -135,10 +131,9 @@
             {{ checkLabel(companyDetails.doesPassCheck_PriceToBookSmallEnough) }}
           </td>
         </tr>
-        <tr class="mat-row data-table__row--alternating">
+        <tr class="mat-row data-table__row--alternating ordinary-check-row">
           <th class="mat-header-cell data-table__header">
-            <span
-              [matTooltip]="'Is next year\'s expected total return (from cash flow) at least ' + companyDetails.maxPriceTargetReturnPct + '%, the max buy price\'s target?'">
+            <span [matTooltip]="ordinaryTooltip(6)">
               Est. Next Year Total Return Cash Flow Big Enough?
             </span>
           </th>
@@ -147,8 +142,7 @@
             {{ checkLabel(companyDetails.doesPassCheck_EstNextYearTotalReturn_CashFlow_BigEnough) }}
           </td>
           <th class="mat-header-cell data-table__header">
-            <span
-              [matTooltip]="'Is next year\'s expected total return (from owner earnings: the lower of the average and the latest year) at least ' + companyDetails.maxPriceTargetReturnPct + '%, the max buy price\'s target?'">
+            <span [matTooltip]="ordinaryTooltip(7)">
               Est. Next Year Total Return Owner Earnings Big Enough?
             </span>
           </th>
@@ -157,8 +151,7 @@
             {{ checkLabel(companyDetails.doesPassCheck_EstNextYeartotalReturn_OwnerEarnings_BigEnough) }}
           </td>
           <th class="mat-header-cell data-table__header">
-            <span
-              matTooltip="Is next year's expected total return (from cash flow) &lt; 40%? (Greater would probably mean some data is inaccurate)">
+            <span [matTooltip]="ordinaryTooltip(8)">
               Est. Next Year Total Return Cash Flow Not Too Big?
             </span>
           </th>
@@ -167,8 +160,7 @@
             {{ checkLabel(companyDetails.doesPassCheck_EstNextYearTotalReturn_CashFlow_NotTooBig) }}
           </td>
           <th class="mat-header-cell data-table__header">
-            <span
-              matTooltip="Is next year's expected total return (from average owner earnings) &lt; 40%? (Greater would probably mean some data is inaccurate)">
+            <span [matTooltip]="ordinaryTooltip(9)">
               Est. Next Year Total Return Owner Earnings Not Too Big?
             </span>
           </th>
@@ -177,7 +169,7 @@
             {{ checkLabel(companyDetails.doesPassCheck_EstNextYeartotalReturn_OwnerEarnings_NotTooBig) }}
           </td>
         </tr>
-        <tr class="mat-row data-table__row--alternating">
+        <tr class="mat-row data-table__row--alternating ordinary-check-row">
           <th class="mat-header-cell data-table__header">
             <span matTooltip="Is the average cash flow over the past 5 years positive?">
               Avg. Cash Flow Positive?
@@ -215,9 +207,9 @@
             {{ checkLabel(companyDetails.didAdjustedRetainedEarningsIncrease) }}
           </td>
         </tr>
-        <tr class="mat-row data-table__row--alternating">
+        <tr class="mat-row data-table__row--alternating ordinary-check-row">
           <th class="mat-header-cell data-table__header">
-            <span matTooltip="Have there been at least 4 years of annual reports?">
+            <span [matTooltip]="ordinaryTooltip(12)">
               History Long Enough?
             </span>
           </th>
@@ -226,7 +218,7 @@
             {{ checkLabel(companyDetails.doesPassCheck_IsHistoryLongEnough) }}
           </td>
           <th class="mat-header-cell data-table__header">
-            <span matTooltip="Is Return on Equity from Cash Flow (Avg. Net Cash Flow / Total Shareholders Equity) &gt; 10%?">
+            <span [matTooltip]="ordinaryTooltip(14)">
               ROE from Cash Flow Big Enough?
             </span>
           </th>
@@ -235,7 +227,7 @@
             {{ checkLabel(companyDetails.doesPassCheck_ROE_FromCashFlow_BigEnough) }}
           </td>
           <th class="mat-header-cell data-table__header">
-            <span matTooltip="Is Return on Equity from Owner Earnings (Avg. Owner Earnings / Total Shareholders Equity) &gt; 10%?">
+            <span [matTooltip]="ordinaryTooltip(15)">
               ROE from Owner Earnings Big Enough?
             </span>
           </th>
@@ -244,7 +236,7 @@
             {{ checkLabel(companyDetails.doesPassCheck_ROE_FromOwnerEarnings_BigEnough) }}
           </td>
           <th class="mat-header-cell data-table__header">
-            <span matTooltip="Was Return on Equity from Owner Earnings (that year's owner earnings / that year's average equity) &gt; 10% in at least {{ companyDetails.roeConsistencyMinYears }} of the last {{ companyDetails.roeConsistencyWindowYears }} years? With fewer usable years, the same number of misses is allowed; n/a with fewer than {{ companyDetails.roeConsistencyMinUsableYears }}.">
+            <span [matTooltip]="ordinaryTooltip(16)">
               ROE from Owner Earnings Consistent?
             </span>
           </th>
@@ -252,21 +244,34 @@
             [ngClass]="checkClass(companyDetails.doesPassCheck_ROE_FromOwnerEarnings_Consistent)">
             {{ checkLabel(companyDetails.doesPassCheck_ROE_FromOwnerEarnings_Consistent) }}
             @if (companyDetails.roeOwnerEarningsYearsAbove10 !== null) {
-              <span class="roe-years" matTooltip="Years over 10% of the years looked at; {{ companyDetails.roeOwnerEarningsYearsRequired }} needed.">({{ companyDetails.roeOwnerEarningsYearsAbove10 }} of {{ companyDetails.roeOwnerEarningsYearsConsidered }})</span>
+              <span class="roe-years" matTooltip="Years at 10% or more of the years looked at; {{ companyDetails.roeOwnerEarningsYearsRequired }} needed.">({{ companyDetails.roeOwnerEarningsYearsAbove10 }} of {{ companyDetails.roeOwnerEarningsYearsConsidered }})</span>
             }
           </td>
         </tr>
+        }
         <tr class="mat-row data-table__row--alternating">
+          @if (!companyDetails.ordinaryCheckThresholds) {
+            <th class="mat-header-cell data-table__header data-table__header--caption-cell" colspan="2">
+              Scores
+              @if (ordinaryNotScoredNote(); as note) {
+                <div class="ordinary-not-scored">{{ note }}</div>
+              }
+            </th>
+          }
           <th class="mat-header-cell data-table__header">
             Overall Score
           </th>
-          <td class="mat-cell data-table__data data-table__data--score">
-            <strong>{{ companyDetails.overallScore }} / 16</strong>
-            @if (companyDetails.financialScorecard) {
-              <span class="score-source">financial scorecard</span>
-            }
-            @if (companyDetails.notAvailableCount > 0) {
-              <span class="na-count" matTooltip="Checks with missing source data earn no point.">({{ companyDetails.notAvailableCount }} n/a)</span>
+          <td class="mat-cell data-table__data data-table__data--score overall-score">
+            @if (companyDetails.scoringState === 'Scored') {
+              <strong>{{ companyDetails.overallScore }} / 16</strong>
+              @if (companyDetails.financialScorecard) {
+                <span class="score-source">financial scorecard</span>
+              }
+              @if (companyDetails.notAvailableCount > 0) {
+                <span class="na-count" matTooltip="Checks with missing source data earn no point.">({{ companyDetails.notAvailableCount }} n/a)</span>
+              }
+            } @else {
+              <strong>{{ companyDetails.scoringState === 'Rebuilding' ? 'rebuilding' : 'failed' }}</strong>
             }
           </td>
           <td class="mat-cell data-table__data" colspan="4"></td>
@@ -380,7 +385,7 @@
             {{ (companyDetails.longTermDebtToBookRatio | number:'1.2-2') ?? 'n/a' }}
           </td>
           <th class="mat-header-cell data-table__header">
-            <span matTooltip="Average Net Cash Flow divided by Total Shareholders Equity. Measures how effectively the company generates cash flow relative to equity.">
+            <span matTooltip="Net cash flow plus dividends, summed over the last 5 years that have the figure and an average equity, divided by the sum of those years' average equity (opening plus closing, halved). Measures how effectively the company generates cash flow relative to equity.">
               ROE from Cash Flow
             </span>
           </th>
@@ -416,7 +421,7 @@
             {{ (companyDetails.estimatedNextYearBookValue_FromOwnerEarnings | currency:'USD':'symbol':'1.0-0') ?? 'n/a' }}
           </td>
           <th class="mat-header-cell data-table__header">
-            <span matTooltip="Average Owner Earnings divided by Total Shareholders Equity. Measures how effectively the company generates owner earnings relative to equity.">
+            <span matTooltip="Owner earnings, summed over the last 5 years that have the figure and an average equity, divided by the sum of those years' average equity (opening plus closing, halved). Measures how effectively the company generates owner earnings relative to equity.">
               ROE from Owner Earnings
             </span>
           </th>
@@ -468,6 +473,7 @@
             <tr>
               <th class="financial-scorecard__number">#</th>
               <th class="financial-scorecard__check">Check</th>
+              <th class="financial-scorecard__threshold">Pass if</th>
               <th class="financial-scorecard__figure">Figure</th>
               <th class="financial-scorecard__result">Pass?</th>
             </tr>
@@ -477,6 +483,7 @@
               <tr>
                 <td class="financial-scorecard__number">{{ check.number }}</td>
                 <td class="financial-scorecard__check">{{ check.name }}</td>
+                <td class="financial-scorecard__threshold">{{ financialThreshold(check) }}</td>
                 <td class="financial-scorecard__figure">{{ financialValue(check) }}</td>
                 <td class="financial-scorecard__result data-table__data--score" [ngClass]="checkClass(check.result)">{{ checkLabel(check.result) }}</td>
               </tr>

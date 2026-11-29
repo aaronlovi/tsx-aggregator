@@ -18,4 +18,8 @@ describe('AboutComponent', () => {
   it('should create', () => {
     expect(component).toBeTruthy();
   });
+
+  it('names the Bank of Canada as the source of the exchange rates', () => {
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('Bank of Canada');
+  });
 });

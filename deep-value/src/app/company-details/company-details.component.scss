@@ -216,6 +216,13 @@ div.table-container {
   text-align: center;
 }
 
+.financial-scorecard__threshold {
+  width: 12rem;
+  text-align: left;
+  white-space: nowrap;
+  color: rgba(0, 0, 0, 0.7);
+}
+
 @media (max-width: 768px) {
   .financial-scorecard {
     margin: 1.5rem 8px 0;

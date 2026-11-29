@@ -138,6 +138,11 @@
     color: rgba(0, 0, 0, 0.55);
 }
 
+.not-scored {
+    font-style: italic;
+    color: rgba(0, 0, 0, 0.55);
+}
+
 
 // Phones (same width as NARROW_SCREEN_QUERY in app.component.ts): the table keeps its columns and scrolls sideways
 // inside its box instead of being cut off; the page header wraps.
