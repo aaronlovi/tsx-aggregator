@@ -9,6 +9,7 @@ using InnoAndLogic.Scoring.Rules.Evaluation;
 using InnoAndLogic.Scoring.Rules.Input;
 using InnoAndLogic.Scoring.Rules.Options;
 using tsx_aggregator.models;
+using tsx_aggregator.shared;
 using CoreErrorCodes = InnoAndLogic.Scoring.Rules.Common.ErrorCodes;
 using ScoreResultOutcome = InnoAndLogic.Scoring.Rules.Common.Result<InnoAndLogic.Scoring.Rules.Evaluation.ScoreResult>;
 
@@ -82,6 +83,10 @@ internal static class SnapshotRowBuilder {
         "est_return_oe_pct",
         "max_price",
         "reporting_currency",
+        // T9: the scorecard, the currency of the amounts and the month-end rate they were converted at (empty: not converted)
+        "scorecard", "display_currency", "fx_rate", "fx_rate_date", "fx_rate_source", "fx_missing",
+        // Check 16 on either scorecard: its figure (the passing years) and the core's pass condition
+        "c16_figure", "c16_threshold",
         "sector",
         "industry",
         // V5: the financial scorecard's group and figures; empty for other companies
@@ -157,6 +162,14 @@ internal static class SnapshotRowBuilder {
             ["est_return_cf_pct"] = Format(score.EstimatedReturnCashFlow),
             ["est_return_oe_pct"] = Format(score.EstimatedReturnOwnerEarnings),
             ["max_price"] = Format(score.MaxPrice),
+            ["scorecard"] = score.Scorecard.ToString(),
+            ["display_currency"] = score.DisplayCurrency,
+            ["fx_rate"] = Format(score.ReportingToPriceUsed?.Rate),
+            ["fx_rate_date"] = score.ReportingToPriceUsed is { } rate ? Utilities.ToIsoDate(rate.RateDate) : string.Empty,
+            ["fx_rate_source"] = score.ReportingToPriceUsed?.Source ?? string.Empty,
+            ["fx_missing"] = score.FxMissing ? "true" : "false",
+            ["c16_figure"] = Format(score.Checks[NumChecks - 1].Figure),
+            ["c16_threshold"] = score.Checks[NumChecks - 1].Threshold,
             [Snapshot.ScoreColumn] = Format(score.Score),
             ["na_count"] = Format(score.NotAvailableChecks),
         };

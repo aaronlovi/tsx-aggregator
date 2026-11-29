@@ -4,12 +4,15 @@ using System.Globalization;
 using System.Text.Json;
 using InnoAndLogic.Scoring.Data.Fx;
 using InnoAndLogic.Scoring.Rules.Aggregation;
+using InnoAndLogic.Scoring.Rules.Evaluation;
+using InnoAndLogic.Scoring.Rules.Input;
 using InnoAndLogic.Scoring.Rules.Options;
 using tsx_aggregator.models;
 using tsx_aggregator.shared;
 using tsx_ops.Snapshots;
 using Xunit;
 using CoreFinancialGroup = InnoAndLogic.Scoring.Rules.Common.FinancialGroup;
+using CoreCheckResult = InnoAndLogic.Scoring.Rules.Evaluation.CheckResult;
 using MonthEnd = InnoAndLogic.Scoring.Rules.Common.MonthEnd;
 
 namespace tsx_aggregator.tests;
@@ -282,5 +285,73 @@ public class TsxOpsSnapshotScoringTests {
         Assert.Contains("CAD", SnapshotBuilder.RateCurrencies);
         foreach (string currency in FxRateRefresher.DefaultCurrencies)
             Assert.Contains(currency, SnapshotBuilder.RateCurrencies);
+    }
+
+    // T9: the scorecard, the rate and check 16 on either scorecard
+
+    [Fact]
+    public void Build_WhenAUsdReporterTradesInCad_RecordsTheScorecardAndTheRate() {
+        Dictionary<string, string> row = SnapshotRowBuilder.Build(Instrument, 100_000_000, AllPass() with { ReportingCurrency = "USD" }, Scoring());
+
+        Assert.Equal("Ordinary", row["scorecard"]);
+        Assert.Equal("CAD", row["display_currency"]);
+        Assert.Equal("1.25", row["fx_rate"]);
+        Assert.Equal("2026-10-30", row["fx_rate_date"]);
+        Assert.Equal("boc", row["fx_rate_source"]);
+        Assert.Equal("false", row["fx_missing"]);
+    }
+
+    [Fact]
+    public void Build_WhenNotConverted_LeavesTheRateEmpty() {
+        Dictionary<string, string> row = SnapshotRowBuilder.Build(Instrument, 100_000_000, AllPass(), Scoring());
+
+        Assert.Equal("CAD", row["display_currency"]);
+        Assert.Equal("", row["fx_rate"]);
+        Assert.Equal("", row["fx_rate_date"]);
+        Assert.Equal("", row["fx_rate_source"]);
+        Assert.Equal("false", row["fx_missing"]);
+    }
+
+    [Fact]
+    public void Build_WhenTheRateIsMissing_SaysSoAndKeepsTheReportingCurrency() {
+        // The snapshot has no AUD rate
+        Dictionary<string, string> row = SnapshotRowBuilder.Build(Instrument, 100_000_000, AllPass() with { ReportingCurrency = "AUD" }, Scoring());
+
+        Assert.Equal("true", row["fx_missing"]);
+        Assert.Equal("AUD", row["display_currency"]);
+        Assert.Equal("", row["fx_rate"]);
+    }
+
+    [Fact]
+    public void Build_WhenOrdinary_WritesCheck16sFigureAndThreshold() {
+        Dictionary<string, string> row = SnapshotRowBuilder.Build(Instrument, 100_000_000, AllPass(), Scoring());
+
+        Assert.Equal("5", row["c16_figure"]);
+        Assert.Equal("≥ 4 of 5 years ≥ 10%", row["c16_threshold"]);
+        Assert.Equal(row["roe_oe_years_above_10"], row["c16_figure"]);
+    }
+
+    [Fact]
+    public void Build_WhenAFinancialCompany_WritesItsScorecardAndItsCheck16() {
+        CompanyFigures figures = AllPass() with {
+            Group = CoreFinancialGroup.Insurer,
+            Financial = new FinancialFigures {
+                AverageNetIncome = 150_000_000m, AverageEconomicEarnings = 140_000_000m, LowerEarnings = 140_000_000m,
+                RoeNetIncome = Roe(15m, 15m, 15m, 15m), RoeEconomic = Roe(14m, 14m, 9m, 14m), Quality = 0.93m, BookMultiple = 1.6m,
+                Payout = 0.3m, Growth = 0.08m, EquityToAssetsPct = 6m, TangibleCommonEquity = 1_000_000_000m,
+                ConsistencyYears = 5, ConsistencyPassingYears = 4,
+            },
+        };
+        MarketInput market = ScoringMarket.Build(figures, Instrument.InstrumentSymbol, Instrument.PricePerShare, 100_000_000, null, Today, Scoring().Rates.Get);
+        CoreCheckResult check16 = Evaluator.Evaluate(figures, market, new EvaluationRules()).Value!.Checks[15];
+
+        Dictionary<string, string> row = SnapshotRowBuilder.Build(Instrument, 100_000_000, figures, Scoring());
+
+        Assert.Equal("Insurer", row["scorecard"]);
+        Assert.Equal("4", row["c16_figure"]);
+        Assert.Equal(4m, check16.Figure);
+        Assert.Equal(check16.Threshold, row["c16_threshold"]);
+        Assert.NotEqual("", row["c16_threshold"]);
+        Assert.Equal("", row["roe_oe_years_above_10"]); // the ordinary column stays empty, as before
     }
 }

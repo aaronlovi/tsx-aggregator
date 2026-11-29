@@ -18,7 +18,9 @@ internal sealed class DiffCommand : ICommand {
         Usage: tsx-ops diff <snapshot-a.csv> <snapshot-b.csv> [--top <n>]
 
         Compares two snapshots by instrument and prints a Markdown summary to stdout: score changes,
-        companies entering or leaving 14+, 15+ and 16/16, per-check flips, changed values, and the top movers.
+        each of 14+, 15+ and 16/16 before and after (companies entering and leaving), the same groups per scorecard
+        (Ordinary, Bank, Lender, Insurer, Investment; from fin_group in snapshots before the scorecard column),
+        per-check flips, changed values, and the top movers.
 
           --top <n>  Number of top movers to list (default: 20)
         """;

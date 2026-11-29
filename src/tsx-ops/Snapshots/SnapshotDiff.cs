@@ -11,7 +11,26 @@ internal sealed record DiffRow(string InstrumentId, string Symbol, int? OldScore
     public int Delta => (NewScore ?? 0) - (OldScore ?? 0);
 }
 
-internal sealed record ThresholdChange(int Threshold, IReadOnlyList<DiffRow> Entered, IReadOnlyList<DiffRow> Left);
+/// <summary>A score group's movement between the snapshots, over the instruments in both.</summary>
+/// <param name="Threshold">The group: a score at or above it.</param>
+/// <param name="Entered">Instruments in the group in B only.</param>
+/// <param name="Left">Instruments in the group in A only.</param>
+/// <param name="Before">Instruments in the group in A.</param>
+/// <param name="After">Instruments in the group in B.</param>
+internal sealed record ThresholdChange(int Threshold, IReadOnlyList<DiffRow> Entered, IReadOnlyList<DiffRow> Left, int Before, int After);
+
+/// <summary>How many instruments of one scorecard were in a score group in each snapshot.</summary>
+/// <param name="Threshold">The group: a score at or above it.</param>
+/// <param name="Before">In the group in A.</param>
+/// <param name="After">In the group in B.</param>
+internal sealed record GroupCount(int Threshold, int Before, int After);
+
+/// <summary>One scorecard's part of the diff (T9), in the form of the expected footprint (Shared Scoring LLD 11.4).</summary>
+/// <param name="Scorecard">Ordinary, Bank, Lender, Insurer, Investment, or "(not scored)" for an instrument scored in neither.</param>
+/// <param name="Instruments">Instruments in both snapshots on this scorecard (B's, else A's).</param>
+/// <param name="ScoreChanges">Of them, how many changed score.</param>
+/// <param name="Groups">The score groups' counts, in the order of the thresholds.</param>
+internal sealed record ScorecardDiff(string Scorecard, int Instruments, int ScoreChanges, IReadOnlyList<GroupCount> Groups);
 
 /// <summary>
 /// The differences between two snapshots, matched by instrument_id.
@@ -28,6 +47,9 @@ internal sealed class SnapshotDiffResult {
     public required IReadOnlyList<DiffRow> ScoreChanges { get; init; }
     public required IReadOnlyDictionary<int, int> DeltaHistogram { get; init; }
     public required IReadOnlyList<ThresholdChange> Thresholds { get; init; }
+
+    /// <summary>Per scorecard: Ordinary first, then the financial groups, then any other, "(not scored)" last.</summary>
+    public required IReadOnlyList<ScorecardDiff> ByScorecard { get; init; }
 
     /// <summary>Per check column, counts keyed by "old→new" (e.g. "P→F").</summary>
     public required IReadOnlyDictionary<string, IReadOnlyDictionary<string, int>> CheckFlips { get; init; }
@@ -47,6 +69,11 @@ internal sealed class SnapshotDiffResult {
 internal static class SnapshotDiff {
     public static readonly IReadOnlyList<int> DefaultThresholds = [ScoringOptions.TopScoreCutoff, 15, SnapshotRowBuilder.NumChecks];
 
+    public const string NotScored = "(not scored)";
+
+    /// <summary>The scorecards in report order; others follow in ordinal order.</summary>
+    private static readonly IReadOnlyList<string> ScorecardOrder = ["Ordinary", "Bank", "Lender", "Insurer", "Investment"];
+
     private static readonly HashSet<string> IdentityColumns = new(StringComparer.Ordinal) {
         Snapshot.InstrumentIdColumn, Snapshot.SymbolColumn, "company_name",
     };
@@ -65,6 +92,7 @@ internal static class SnapshotDiff {
         var scoreChanges = new List<DiffRow>();
         var allRows = new List<DiffRow>();
         var statusChanges = new List<(string, string, string)>();
+        var tallies = new Dictionary<string, ScorecardTally>(StringComparer.Ordinal);
 
         foreach ((string id, IReadOnlyDictionary<string, string> rowA) in a.RowsById) {
             if (!b.RowsById.TryGetValue(id, out IReadOnlyDictionary<string, string>? rowB))
@@ -95,6 +123,7 @@ internal static class SnapshotDiff {
             allRows.Add(diffRow);
             if (diffRow.OldScore != diffRow.NewScore)
                 scoreChanges.Add(diffRow);
+            TallyScorecard(tallies, rowA, rowB, diffRow, thresholds);
         }
 
         var histogram = new SortedDictionary<int, int>();
@@ -104,7 +133,9 @@ internal static class SnapshotDiff {
         List<ThresholdChange> thresholdChanges = thresholds.Select(t => new ThresholdChange(
             t,
             allRows.Where(r => !InGroup(r.OldScore, t) && InGroup(r.NewScore, t)).OrderBy(r => r.Symbol, StringComparer.Ordinal).ToList(),
-            allRows.Where(r => InGroup(r.OldScore, t) && !InGroup(r.NewScore, t)).OrderBy(r => r.Symbol, StringComparer.Ordinal).ToList()))
+            allRows.Where(r => InGroup(r.OldScore, t) && !InGroup(r.NewScore, t)).OrderBy(r => r.Symbol, StringComparer.Ordinal).ToList(),
+            allRows.Count(r => InGroup(r.OldScore, t)),
+            allRows.Count(r => InGroup(r.NewScore, t))))
             .ToList();
 
         return new SnapshotDiffResult {
@@ -121,6 +152,7 @@ internal static class SnapshotDiff {
                 .ToList(),
             DeltaHistogram = histogram,
             Thresholds = thresholdChanges,
+            ByScorecard = OrderScorecards(tallies, thresholds),
             CheckFlips = checkFlips.ToDictionary(kv => kv.Key, kv => (IReadOnlyDictionary<string, int>)kv.Value, StringComparer.Ordinal),
             ColumnChanges = columnChanges,
             StatusChanges = statusChanges.OrderBy(s => s.Item1, StringComparer.Ordinal).ToList(),
@@ -167,16 +199,34 @@ internal static class SnapshotDiff {
         Line("## Score Groups");
         Line();
         foreach (ThresholdChange t in diff.Thresholds) {
-            string label = t.Threshold >= SnapshotRowBuilder.NumChecks
-                ? $"{Inv(t.Threshold)}/{Inv(SnapshotRowBuilder.NumChecks)}"
-                : $"{Inv(t.Threshold)}+";
-            Line($"- **{label}**: {Inv(t.Entered.Count)} entered, {Inv(t.Left.Count)} left");
+            string label = GroupLabel(t.Threshold);
+            Line($"- **{label}**: {Inv(t.Before)} → {Inv(t.After)} ({Inv(t.Entered.Count)} entered, {Inv(t.Left.Count)} left)");
             if (t.Entered.Count > 0)
                 Line($"  - Entered: {string.Join(", ", t.Entered.Select(FormatMove))}");
             if (t.Left.Count > 0)
                 Line($"  - Left: {string.Join(", ", t.Left.Select(FormatMove))}");
         }
         Line();
+
+        if (diff.ByScorecard.Count > 0) {
+            Line("## By Scorecard");
+            Line();
+            var header = new StringBuilder("| Scorecard | Instruments | Score changes |");
+            var rule = new StringBuilder("|---|---|---|");
+            foreach (ThresholdChange t in diff.Thresholds) {
+                _ = header.Append(' ').Append(GroupLabel(t.Threshold)).Append(" |");
+                _ = rule.Append("---|");
+            }
+            Line(header.ToString());
+            Line(rule.ToString());
+            foreach (ScorecardDiff scorecard in diff.ByScorecard) {
+                var line = new StringBuilder($"| {scorecard.Scorecard} | {Inv(scorecard.Instruments)} | {Inv(scorecard.ScoreChanges)} |");
+                foreach (GroupCount group in scorecard.Groups)
+                    _ = line.Append($" {Inv(group.Before)} → {Inv(group.After)} |");
+                Line(line.ToString());
+            }
+            Line();
+        }
 
         Line("## Check Flips");
         Line();
@@ -216,6 +266,78 @@ internal static class SnapshotDiff {
         }
 
         return sb.ToString();
+    }
+
+    /// <summary>"14+", or "16/16" for every check.</summary>
+    private static string GroupLabel(int threshold) {
+        string n = threshold.ToString(CultureInfo.InvariantCulture);
+        return threshold >= SnapshotRowBuilder.NumChecks ? $"{n}/{SnapshotRowBuilder.NumChecks.ToString(CultureInfo.InvariantCulture)}" : n + "+";
+    }
+
+    /// <summary>One scorecard's running counts while the rows are compared.</summary>
+    private sealed class ScorecardTally(int thresholdCount) {
+        public int Instruments { get; set; }
+        public int ScoreChanges { get; set; }
+        public int[] Before { get; } = new int[thresholdCount];
+        public int[] After { get; } = new int[thresholdCount];
+    }
+
+    /// <summary>Counts an instrument in both snapshots under its scorecard: B's, else A's (scored in B only, or in A only).</summary>
+    private static void TallyScorecard(Dictionary<string, ScorecardTally> tallies, IReadOnlyDictionary<string, string> rowA,
+        IReadOnlyDictionary<string, string> rowB, DiffRow row, IReadOnlyList<int> thresholds) {
+        string scorecard = ScorecardOf(rowB) ?? ScorecardOf(rowA) ?? NotScored;
+        if (!tallies.TryGetValue(scorecard, out ScorecardTally? tally)) {
+            tally = new ScorecardTally(thresholds.Count);
+            tallies[scorecard] = tally;
+        }
+        tally.Instruments++;
+        if (row.OldScore != row.NewScore)
+            tally.ScoreChanges++;
+        for (int i = 0; i < thresholds.Count; i++) {
+            if (InGroup(row.OldScore, thresholds[i]))
+                tally.Before[i]++;
+            if (InGroup(row.NewScore, thresholds[i]))
+                tally.After[i]++;
+        }
+    }
+
+    /// <summary>
+    /// A scored row's scorecard: its scorecard column (T9), or for an older snapshot its fin_group (V5), Ordinary when
+    /// empty; null for a row without a score.
+    /// </summary>
+    private static string? ScorecardOf(IReadOnlyDictionary<string, string> row) {
+        if (row.GetValueOrDefault(Snapshot.StatusColumn) != SnapshotRowBuilder.StatusOk)
+            return null;
+        if (row.TryGetValue("scorecard", out string? scorecard) && scorecard.Length > 0)
+            return scorecard;
+        return row.TryGetValue("fin_group", out string? group) && group.Length > 0 ? group : ScorecardOrder[0];
+    }
+
+    private static List<ScorecardDiff> OrderScorecards(Dictionary<string, ScorecardTally> tallies, IReadOnlyList<int> thresholds) {
+        var names = new List<string>();
+        foreach (string known in ScorecardOrder) {
+            if (tallies.ContainsKey(known))
+                names.Add(known);
+        }
+        var others = new List<string>();
+        foreach (string name in tallies.Keys) {
+            if (!names.Contains(name) && name != NotScored)
+                others.Add(name);
+        }
+        others.Sort(StringComparer.Ordinal);
+        names.AddRange(others);
+        if (tallies.ContainsKey(NotScored))
+            names.Add(NotScored);
+
+        var result = new List<ScorecardDiff>(names.Count);
+        foreach (string name in names) {
+            ScorecardTally tally = tallies[name];
+            var groups = new List<GroupCount>(thresholds.Count);
+            for (int i = 0; i < thresholds.Count; i++)
+                groups.Add(new GroupCount(thresholds[i], tally.Before[i], tally.After[i]));
+            result.Add(new ScorecardDiff(name, tally.Instruments, tally.ScoreChanges, groups));
+        }
+        return result;
     }
 
     private static bool IsCheckColumn(string column) =>
