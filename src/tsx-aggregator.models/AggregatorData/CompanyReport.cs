@@ -26,11 +26,11 @@ public class CompanyReport
 
     // Long-term debt, preferring the figure that includes capital leases. One list, so the current figure (check 1)
     // and the balance sheet debt change (the B3 fallback for net debt issuance) can't drift apart.
-    private static readonly string[] LongTermDebtKeys = ["LongTermDebtAndCapitalLeaseObligation", "LongTermDebt"];
+    internal static readonly string[] LongTermDebtKeys = ["LongTermDebtAndCapitalLeaseObligation", "LongTermDebt"];
 
     // Debt due within a year, in the same order as LongTermDebtKeys, so leases are counted on both sides or on neither
     // (X3). Also the current debt taken out of working capital.
-    private static readonly string[] ShortTermDebtKeys = ["CurrentDebtAndCapitalLeaseObligation", "CurrentDebt"];
+    internal static readonly string[] ShortTermDebtKeys = ["CurrentDebtAndCapitalLeaseObligation", "CurrentDebt"];
 
     // The newest annual cash-flow statement is the latest year only if the company's newest report is at most this much
     // newer: a year, and the time an annual report takes. Beyond that an annual statement is missing (V2).
@@ -164,6 +164,7 @@ public class CompanyReport
     public void ProcessReports(IList<string> warnings)
     {
         RemoveAnnualSetsReplacedAtTheUsualYearEnd();
+        RemoveAnnualSheetsWithImplausibleEquity(warnings);
         TransformOldestFinancialReports(warnings);
         TransformMostRecentFinancialReports(warnings);
         TransformRawFinancialReports(warnings);
@@ -186,6 +187,12 @@ public class CompanyReport
     /// capex fields after V11 and V7, which the shared core's adapter doesn't use).
     /// </summary>
     internal IReadOnlyDictionary<DateOnly, CashFlowItem> AnnualCashFlowItems => _annualProcessedCashFlowItems;
+
+    /// <summary>The annual balance sheets as reported, kept after V12b and the equity guard, oldest first.</summary>
+    internal IReadOnlyDictionary<DateOnly, RawReportDataMap> AnnualRawBalanceSheets => _annualRawBalanceSheets;
+
+    /// <summary>The date of the newest complete report set, the current figures' source; null when there is none.</summary>
+    internal DateOnly? MostRecentReportDate => _mostRecentReportDate;
 
     /// <summary>The annual cash-flow statements as reported, kept after V12b (V12's drops included), oldest first.</summary>
     internal IReadOnlyDictionary<DateOnly, RawReportDataMap> AnnualRawCashFlowReports => _annualRawCashFlowReports;
@@ -343,19 +350,13 @@ public class CompanyReport
         else
             warnings.Add("TransformMostRecentFinancialReports: missing property current StockholdersEquity");
 
-        // Goodwill, else the combined figure less other intangibles, else all of the combined figure. A missing figure
-        // leaves the property at 0 (decisions 6 and 7). A lifted subtraction is null when either side is missing.
-        decimal? combinedGoodwillAndIntangibles = mostRecentBalanceSheet["GoodwillAndOtherIntangibleAssets"];
-        if ((mostRecentBalanceSheet["Goodwill"]
-                ?? (combinedGoodwillAndIntangibles - mostRecentBalanceSheet["OtherIntangibleAssets"])
-                ?? combinedGoodwillAndIntangibles) is decimal goodwill)
+        // A missing figure leaves the property at 0 (decisions 6 and 7).
+        if (GoodwillOf(mostRecentBalanceSheet) is decimal goodwill)
             CurGoodwill = goodwill;
         else
             warnings.Add("TransformMostRecentFinancialReports: missing property current Goodwill");
 
-        // Other intangibles, else the combined figure less goodwill (no "all of the combined figure" fallback here).
-        if ((mostRecentBalanceSheet["OtherIntangibleAssets"]
-                ?? (combinedGoodwillAndIntangibles - mostRecentBalanceSheet["Goodwill"])) is decimal intangibles)
+        if (IntangiblesOf(mostRecentBalanceSheet) is decimal intangibles)
             CurIntangibles = intangibles;
         else
             warnings.Add("Most recent figures: missing property current Intangibles");
@@ -388,6 +389,49 @@ public class CompanyReport
             CurRetainedEarnings = mostRecentBalanceSheet["RetainedEarnings"]!.Value;
         else
             warnings.Add("Most recent figures: missing property current RetainedEarnings");
+    }
+
+    /// <summary>
+    /// Goodwill, else the combined figure less other intangibles, else all of the combined figure; null when none. A
+    /// lifted subtraction is null when either side is missing.
+    /// </summary>
+    internal static decimal? GoodwillOf(RawReportDataMap balanceSheet)
+    {
+        decimal? combined = balanceSheet["GoodwillAndOtherIntangibleAssets"];
+        return balanceSheet["Goodwill"] ?? (combined - balanceSheet["OtherIntangibleAssets"]) ?? combined;
+    }
+
+    /// <summary>Other intangibles, else the combined figure less goodwill (no "all of the combined figure" fallback); null when none.</summary>
+    internal static decimal? IntangiblesOf(RawReportDataMap balanceSheet) =>
+        balanceSheet["OtherIntangibleAssets"] ?? (balanceSheet["GoodwillAndOtherIntangibleAssets"] - balanceSheet["Goodwill"]);
+
+    /// <summary>
+    /// An annual balance sheet whose equity is over 100 times both neighbouring annual sheets' (absolute values) is a
+    /// unit fault and is left out, before anything reads the sheets (M-18; XTRA's 2022-07-31 sheet, ×10⁶). Only a
+    /// spike: a jump that lasts (a shell becoming a real company, GO.U, HMMC, EDCU) has no larger neighbour after it,
+    /// and the oldest and newest sheets are never dropped.
+    /// </summary>
+    private void RemoveAnnualSheetsWithImplausibleEquity(IList<string> warnings)
+    {
+        List<SheetEquity> equities = new();
+        foreach ((DateOnly date, RawReportDataMap sheet) in _annualRawBalanceSheets)
+        {
+            if (sheet["StockholdersEquity"] is decimal equity)
+                equities.Add(new SheetEquity(date, Math.Abs(equity)));
+        }
+
+        List<DateOnly> spikes = new();
+        for (int i = 1; i < equities.Count - 1; i++)
+        {
+            decimal largerNeighbour = Math.Max(equities[i - 1].Equity, equities[i + 1].Equity);
+            if (largerNeighbour > 0 && equities[i].Equity > 100M * largerNeighbour)
+                spikes.Add(equities[i].Date);
+        }
+        foreach (DateOnly date in spikes)
+        {
+            _ = _annualRawBalanceSheets.Remove(date);
+            warnings.Add($"Annual balance sheet for {date} left out: its equity is over 100 times both neighbouring sheets'");
+        }
     }
 
     private void TransformRawFinancialReports(IList<string> warnings)
@@ -425,8 +469,9 @@ public class CompanyReport
             else
                 LogMissingPropertyWarning(reportDate, "NetIssuanceOfDebt", warnings);
 
+            // As Abs: a payment, whatever sign TMX gives it (9 rows on the 2026-11-28 data are negative; M-17 (d)).
             if (rawCashFlowReport.HasValue("CashDividendsPaid"))
-                cashFlowReport.DividendsPaid = rawCashFlowReport["CashDividendsPaid"]!.Value;
+                cashFlowReport.DividendsPaid = Math.Abs(rawCashFlowReport["CashDividendsPaid"]!.Value);
 
             if (rawCashFlowReport.HasValue("NetCommonStockIssuance"))
             {
@@ -1087,3 +1132,8 @@ public class CompanyReport
 
     #endregion
 }
+
+/// <summary>An annual sheet's equity, for the plausibility guard.</summary>
+/// <param name="Date">The sheet's date.</param>
+/// <param name="Equity">Its stockholders' equity, as Abs.</param>
+internal sealed record SheetEquity(DateOnly Date, decimal Equity);

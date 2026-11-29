@@ -33,6 +33,77 @@ public static class ScoringInputAdapter {
         return report.NewestKeptReportDate;
     }
 
+    /// <summary>
+    /// Every annual balance sheet kept after V12b and the equity guard, newest first (T4c). Missing goodwill,
+    /// intangibles and debt are 0 (decisions 6 and 7); debt prefers the figures with leases (X3). Missing retained
+    /// earnings are estimated back from the next later sheet that has them, less each year's net income minus dividends
+    /// in between (decision 23), because the core takes the oldest window year's (W-1); null without such a sheet, or
+    /// when a year in between has no net income.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The report wasn't processed.</exception>
+    public static IReadOnlyList<BalanceSheet> AnnualBalanceSheets(CompanyReport report) {
+        RequireProcessed(report);
+        List<BalanceSheet> sheets = new(report.AnnualRawBalanceSheets.Count);
+        RetainedEarningsAnchor? anchor = null;
+        List<DateOnly> newestFirst = new(report.AnnualRawBalanceSheets.Keys);
+        newestFirst.Reverse();
+        foreach (DateOnly date in newestFirst) {
+            RawReportDataMap sheet = report.AnnualRawBalanceSheets[date];
+            decimal? retainedEarnings = sheet["RetainedEarnings"];
+            bool estimated = false;
+            if (retainedEarnings is decimal reported) {
+                anchor = new RetainedEarningsAnchor(date, reported);
+            } else if (anchor is not null) {
+                retainedEarnings = EstimateBack(report, anchor, date);
+                estimated = retainedEarnings is not null;
+            }
+            sheets.Add(new BalanceSheet(
+                ReportDate: date,
+                Equity: sheet["StockholdersEquity"],
+                Goodwill: CompanyReport.GoodwillOf(sheet) ?? 0m,
+                Intangibles: CompanyReport.IntangiblesOf(sheet) ?? 0m,
+                LongTermDebt: sheet.FirstPresent(CompanyReport.LongTermDebtKeys) ?? 0m,
+                CurrentDebt: sheet.FirstPresent(CompanyReport.ShortTermDebtKeys) ?? 0m,
+                RetainedEarnings: retainedEarnings,
+                RetainedEarningsEstimated: estimated,
+                PreferredValue: null,
+                Aoci: null));
+        }
+        return sheets;
+    }
+
+    /// <summary>
+    /// The current balance sheet (T4c): CompanyReport's current figures, from the newest complete report set with the
+    /// annual debt fallback (X4) and tsx's forward retained-earnings estimate (decision 23). Without a complete set,
+    /// no figures, dated at the newest report.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The report wasn't processed.</exception>
+    public static BalanceSheet LatestBalanceSheet(CompanyReport report) {
+        RequireProcessed(report);
+        DateOnly date = report.MostRecentReportDate ?? report.NewestKeptReportDate ?? DateOnly.MinValue;
+        return new BalanceSheet(
+            ReportDate: date,
+            Equity: report.CurTotalShareholdersEquity,
+            Goodwill: report.CurGoodwill,
+            Intangibles: report.CurIntangibles,
+            LongTermDebt: report.CurLongTermDebt,
+            CurrentDebt: report.CurShortTermDebt,
+            RetainedEarnings: report.CurRetainedEarnings,
+            RetainedEarningsEstimated: report.CurRetainedEarningsEstimated,
+            PreferredValue: null,
+            Aoci: null);
+    }
+
+    /// <summary>Retained earnings at <paramref name="sheetDate"/>: the anchor's less net income minus dividends of each year after the sheet, up to the anchor.</summary>
+    private static decimal? EstimateBack(CompanyReport report, RetainedEarningsAnchor anchor, DateOnly sheetDate) {
+        decimal? estimate = anchor.RetainedEarnings;
+        foreach ((DateOnly yearEnd, CashFlowItem item) in report.AnnualCashFlowItems) {
+            if (yearEnd > sheetDate && yearEnd <= anchor.Date)
+                estimate -= item.NetIncomeFromContinuingOperations - item.DividendsPaid;
+        }
+        return estimate;
+    }
+
     private static AnnualYear ToAnnualYear(DateOnly yearEnd, CashFlowItem item, CapexInput capex) {
         bool validForNetCashFlow = item.IsUsableForNetCashFlow;
         decimal? changeInCash = item.HasCashChange ? item.GrossCashFlow : validForNetCashFlow ? 0m : null;
@@ -54,7 +125,7 @@ public static class ScoringInputAdapter {
             NetDebtIssuance: item.NetIssuanceOfDebt,
             NetCommonIssuance: item.NetIssuanceOfStock,
             NetPreferredIssuance: item.NetIssuanceOfPreferredStock,
-            DividendsPaid: Math.Abs(item.DividendsPaid));
+            DividendsPaid: item.DividendsPaid); // already Abs (CompanyReport)
     }
 
     private static void RequireProcessed(CompanyReport report) {
@@ -63,3 +134,8 @@ public static class ScoringInputAdapter {
             throw new InvalidOperationException($"{report.Symbol}: ProcessReports must run before the scoring input is built");
     }
 }
+
+/// <summary>The nearest later annual sheet that reports retained earnings, the start of a backward estimate.</summary>
+/// <param name="Date">The sheet's date.</param>
+/// <param name="RetainedEarnings">Its reported retained earnings.</param>
+internal sealed record RetainedEarningsAnchor(DateOnly Date, decimal RetainedEarnings);
