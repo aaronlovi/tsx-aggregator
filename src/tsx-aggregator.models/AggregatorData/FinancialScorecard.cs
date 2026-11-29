@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text.Json.Serialization;
 using InnoAndLogic.Scoring.Rules.Aggregation;
 using InnoAndLogic.Scoring.Rules.Common;
 using InnoAndLogic.Scoring.Rules.Evaluation;
@@ -31,6 +32,8 @@ public sealed class FinancialScorecard {
 
     private const int ConsistencyCheck = 16;
     private const int PriceCheck = 3;
+    private const int EarningsYieldCheck = 6;
+    private const int LowerEarningsYieldCheck = 7;
 
     /// <param name="score">A score on a financial scorecard.</param>
     public FinancialScorecard(ScoreResult score) {
@@ -71,6 +74,8 @@ public sealed class FinancialScorecard {
         RoeYearsConsidered = consistencyJudged ? financial.ConsistencyYears : null;
         RoeYearsAbove = consistencyJudged ? financial.ConsistencyPassingYears : null;
         MaxPrice = score.MaxPrice;
+        EarningsYieldPct = score.Checks[EarningsYieldCheck - 1].Figure;
+        LowerEarningsYieldPct = score.Checks[LowerEarningsYieldCheck - 1].Figure;
     }
 
     /// <summary>Bank, Lender, Insurer or Investment.</summary>
@@ -126,4 +131,15 @@ public sealed class FinancialScorecard {
 
     /// <summary>The highest price per share the scorecard accepts; null when not computed.</summary>
     public decimal? MaxPrice { get; }
+
+    /// <summary>
+    /// Check 6's figure: average net income ÷ market cap, in percent (10 = 10%); null without the market cap or the rate.
+    /// For the company lists; not serialized, since the page has it as check 6's value.
+    /// </summary>
+    [JsonIgnore]
+    public decimal? EarningsYieldPct { get; }
+
+    /// <summary>Check 7's figure: lower earnings ÷ market cap, in percent; null when not computed. For the lists, as <see cref="EarningsYieldPct"/>.</summary>
+    [JsonIgnore]
+    public decimal? LowerEarningsYieldPct { get; }
 }

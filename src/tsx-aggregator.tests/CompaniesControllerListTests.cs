@@ -173,7 +173,8 @@ public class CompaniesControllerListTests {
             ScoringState: ReportScoringState.Scored,
             MostRecentAnnualReportDate: annual,
             MostRecentQuarterlyReportDate: quarterly,
-            LastUpdatedDate: updated));
+            LastUpdatedDate: updated,
+            Scorecard: "Ordinary"));
     }
 
     // ---- GetBottomCompanies ----
