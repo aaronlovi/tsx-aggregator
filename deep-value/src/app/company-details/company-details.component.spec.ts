@@ -111,6 +111,7 @@ describe('CompanyDetailsComponent', () => {
     expect(cells(0)).toEqual(['1', 'Capital', '6.2%', 'Yes']);
     expect(cells(1)).toEqual(['2', 'Size', '$1,150,000,000', 'Yes']);
     expect(cells(2)).toEqual(['3', 'Price', '1.74×', 'No']); // market cap ÷ tangible book, against the 1.38× multiple
+    expect(cells(8)).toEqual(['9', 'Payout', '0.38', 'Yes']); // a ratio, like its threshold ≤ 0.7
     expect(cells(11)[2]).toBe('5 years');
     expect(cells(15)).toEqual(['16', 'Consistency', '3 of 5', 'No']);
     expect(root.querySelector('.score-source')?.textContent?.trim()).toBe('financial scorecard');

@@ -1,4 +1,5 @@
 ﻿﻿using System;
+using System.Collections.Generic;
 using System.Text.Json.Serialization;
 using InnoAndLogic.Scoring.Rules.Aggregation;
 using InnoAndLogic.Scoring.Rules.Common;
@@ -99,6 +100,13 @@ public class CompanyFullDetailReport {
         for (int i = 0; i < NumChecks; i++)
             checks[i] = score is null ? CheckResult.NotAvailable : CheckResults.From(score.Checks[i].Outcome);
         AllChecks = checks;
+
+        if (score is not null && score.Scorecard == Scorecard.Ordinary) {
+            var thresholds = new string[NumChecks];
+            for (int i = 0; i < NumChecks; i++)
+                thresholds[i] = score.Checks[i].Threshold;
+            OrdinaryCheckThresholds = thresholds;
+        }
     }
 
     /// <summary>
@@ -261,6 +269,9 @@ public class CompanyFullDetailReport {
             : null;
     /// <summary>Check 16: ROE (OE) of 10% or more in at least N of the last M years, scaled to fewer usable years (C16).</summary>
     public CheckResult DoesPassCheck_ROE_FromOwnerEarnings_Consistent => OrdinaryCheck(16);
+
+    /// <summary>The ordinary checks' pass conditions, in check order, as the core states them; null on a financial scorecard or when not scored.</summary>
+    public IReadOnlyList<string>? OrdinaryCheckThresholds { get; }
 
     /// <summary>The 16 checks of the company's scorecard, in order; all n/a when not scored. Not serialized: each has its own field.</summary>
     [JsonIgnore]

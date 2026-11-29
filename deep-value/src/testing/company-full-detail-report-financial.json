@@ -232,6 +232,7 @@
   "roeOwnerEarningsYearsAbove10": null,
   "roeOwnerEarningsYearsRequired": null,
   "doesPassCheck_ROE_FromOwnerEarnings_Consistent": "NotAvailable",
+  "ordinaryCheckThresholds": null,
   "doesPassCheck_Overall": false,
   "overallScore": 13,
   "notAvailableCount": 0

@@ -26,7 +26,7 @@ describe('DashboardComponent', () => {
     );
 
     const mockAggregates = new DashboardAggregates(
-        500, 450, 50, 5, 12.34, 8.76, 10.50, 7.25, 1234567890,
+        500, 3, 1, 450, 50, 5, 12.34, 8.76, 10.50, 7.25, 1234567890,
         [{ score: 15, count: 5 }, { score: 14, count: 10 }],
         [{
             score: 15, count: 5, sumMarketCap: 1000, meanMarketCap: 200, medianMarketCap: 180,

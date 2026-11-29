@@ -44,6 +44,10 @@ export class ScoreCategoryStats {
 
 export class DashboardAggregates {
     totalCompanies: number;
+    /** Not scored yet (no stored figures the core can read, until the requeue); not in scoreDistribution. */
+    companiesRebuilding: number;
+    /** Refused by the core; not in scoreDistribution. */
+    companiesFailed: number;
     companiesWithPriceData: number;
     companiesWithoutPriceData: number;
     companiesPassingAllChecks: number;
@@ -57,6 +61,8 @@ export class DashboardAggregates {
 
     constructor(
         totalCompanies: number,
+        companiesRebuilding: number,
+        companiesFailed: number,
         companiesWithPriceData: number,
         companiesWithoutPriceData: number,
         companiesPassingAllChecks: number,
@@ -69,6 +75,8 @@ export class DashboardAggregates {
         scoreCategoryStatistics: any[]
     ) {
         this.totalCompanies = totalCompanies;
+        this.companiesRebuilding = companiesRebuilding;
+        this.companiesFailed = companiesFailed;
         this.companiesWithPriceData = companiesWithPriceData;
         this.companiesWithoutPriceData = companiesWithoutPriceData;
         this.companiesPassingAllChecks = companiesPassingAllChecks;

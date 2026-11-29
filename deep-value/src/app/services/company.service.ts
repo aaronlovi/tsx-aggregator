@@ -70,6 +70,8 @@ export class CompanyService {
         return this.http.get<any>(`${this.config.apiEndpoint}/companies/dashboard/aggregates`).pipe(
             map(data => new DashboardAggregates(
                 data.totalCompanies,
+                data.companiesRebuilding,
+                data.companiesFailed,
                 data.companiesWithPriceData,
                 data.companiesWithoutPriceData,
                 data.companiesPassingAllChecks,

@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using InnoAndLogic.Scoring.Rules.Aggregation;
@@ -386,4 +387,26 @@ public class CompanyFullDetailReportTests {
         Assert.Equal(ScoringOptions.DefaultMaxPriceTargetReturnPct, report.MaxPriceTargetReturnPct);
         Assert.Equal(ScoringOptions.DefaultMaxPriceTargetReturnPct, CompanyFullDetailReport.FromReplyItem(zeroTarget).MaxPriceTargetReturnPct);
     }
+
+    // T8c: the ordinary checks' pass conditions from the core, for the page's tooltips (check 2's floor is in the price currency)
+
+    [Fact]
+    public void OrdinaryCheckThresholds_WhenScoredOrdinary_AreTheCoresInCheckOrder() {
+        CompanyFullDetailReport report = ScoredReports.Report(ScoredReports.AllPass());
+        ScoreResult score = ScoredReports.Evaluate(ScoredReports.AllPass());
+
+        Assert.NotNull(report.OrdinaryCheckThresholds);
+        Assert.Equal(score.Checks.Select(c => c.Threshold), report.OrdinaryCheckThresholds);
+        Assert.Equal("> 187500000 CAD", report.OrdinaryCheckThresholds[1]); // 150M USD at the test rate of 1.25
+    }
+
+    [Fact]
+    public void OrdinaryCheckThresholds_WhenFinancial_IsNull() =>
+        Assert.Null(ScoredReports.Report(Bank()).OrdinaryCheckThresholds);
+
+    [Theory]
+    [InlineData(ReportScoringState.Rebuilding)]
+    [InlineData(ReportScoringState.Failed)]
+    public void OrdinaryCheckThresholds_WhenNotScored_IsNull(ReportScoringState state) =>
+        Assert.Null(new CompanyFullDetailReport(ScoredReports.Listing(), state, score: null, new ScoringOptions()).OrdinaryCheckThresholds);
 }

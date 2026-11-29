@@ -78,6 +78,7 @@ export class CompanyDetailsComponent implements OnInit, OnDestroy {
             case 'percent': return this.number(check.value, 1) + '%';
             case 'money': return (check.value < 0 ? '-$' : '$') + this.number(Math.abs(check.value), 0);
             case 'times': return this.number(check.value, 2) + '×';
+            case 'ratio': return this.number(check.value, 2);
             case 'years': return check.outOf === null ? check.value + ' years' : check.value + ' of ' + check.outOf;
         }
     }

@@ -9,6 +9,7 @@ import { CompanyDetails } from '../models/company.details';
 import detailsFixture from '../../testing/company-full-detail-report.json';
 import missingDataFixture from '../../testing/company-full-detail-report-missing-data.json';
 import { CompanySummary } from '../models/company.summary';
+import { DashboardAggregates } from '../models/dashboard-stats';
 
 describe('CompanyService', () => {
     let service: CompanyService;
@@ -109,5 +110,32 @@ describe('CompanyService', () => {
         expect(row.maxPrice).toBeNull();
         expect(row.percentageUpside).toBeNull();
         expect(row.returnOnEquity_FromOwnerEarnings).toBeNull();
+    });
+
+    it('maps a list row\'s scoring state (T8b: rebuilding until the requeue, or failed)', () => {
+        let result: CompanySummary[] | undefined;
+        service.getBottomCompanies().subscribe(d => (result = d));
+        http.expectOne('http://api.test/companies/bottom').flush([
+            { exchange: 'TSX', instrumentSymbol: 'AAA', companyName: 'A Corp', pricePerShare: 10, overallScore: 15, scoringState: 'Scored' },
+            { exchange: 'TSX', instrumentSymbol: 'BBB', companyName: 'B Corp', pricePerShare: 10, overallScore: 0, scoringState: 'Failed' },
+        ]);
+
+        expect(result!.map(r => r.scoringState)).toEqual(['Scored', 'Failed']);
+    });
+
+    it('maps the dashboard\'s rebuilding and failed counts', () => {
+        let result: DashboardAggregates | undefined;
+        service.getDashboardAggregates().subscribe(d => (result = d));
+        http.expectOne('http://api.test/companies/dashboard/aggregates').flush({
+            totalCompanies: 10, companiesRebuilding: 3, companiesFailed: 1, companiesWithPriceData: 9, companiesWithoutPriceData: 1,
+            companiesPassingAllChecks: 0, averageEstimatedReturn_FromCashFlow: 0, averageEstimatedReturn_FromOwnerEarnings: 0,
+            medianEstimatedReturn_FromCashFlow: 0, medianEstimatedReturn_FromOwnerEarnings: 0, totalMarketCap: 0,
+            scoreDistribution: [], scoreCategoryStatistics: [],
+        });
+
+        expect(result!.totalCompanies).toBe(10);
+        expect(result!.companiesRebuilding).toBe(3);
+        expect(result!.companiesFailed).toBe(1);
+        expect(result!.companiesWithPriceData).toBe(9);
     });
 });

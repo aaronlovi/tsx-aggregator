@@ -2,6 +2,8 @@
  * A row of the company lists (GET companies, companies/bottom, companies/all). Everything is computed by the
  * backend (CompanySummaryReport.cs). A null number means the source data didn't have the figure.
  */
+import { ScoringState } from './company.details';
+
 export class CompanySummary {
     exchange: string;
     instrumentSymbol: string;
@@ -11,6 +13,8 @@ export class CompanySummary {
     estimatedNextYearTotalReturnPercentageFromCashFlow: number | null;
     estimatedNextYearTotalReturnPercentageOwnerEarnings: number | null;
     overallScore: number;
+    /** 'Rebuilding' or 'Failed': not scored yet, so overallScore 0 is no verdict. */
+    scoringState: ScoringState;
     /** How many of the 16 checks had missing data (they earn no point). */
     notAvailableCount: number;
     maxPrice: number | null;
@@ -30,6 +34,7 @@ export class CompanySummary {
         this.estimatedNextYearTotalReturnPercentageFromCashFlow = item.estimatedNextYearTotalReturnPercentage_FromCashFlow ?? null;
         this.estimatedNextYearTotalReturnPercentageOwnerEarnings = item.estimatedNextYearTotalReturnPercentage_FromOwnerEarnings ?? null;
         this.overallScore = item.overallScore;
+        this.scoringState = item.scoringState;
         this.notAvailableCount = item.notAvailableCount ?? 0;
         this.maxPrice = item.maxPrice ?? null;
         this.percentageUpside = item.percentageUpside ?? null;

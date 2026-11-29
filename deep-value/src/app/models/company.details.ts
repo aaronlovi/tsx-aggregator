@@ -12,6 +12,12 @@
  */
 export type CheckResult = 'Pass' | 'Fail' | 'NotAvailable';
 
+/**
+ * How far the shared scoring core scored the company: 'Rebuilding' (no stored figures it can read, until the requeue)
+ * and 'Failed' (it refused the market input) have no figures, every check n/a and score 0.
+ */
+export type ScoringState = 'Scored' | 'Rebuilding' | 'Failed';
+
 export interface CompanyDetails {
     // Identity
     exchange: string;
@@ -19,6 +25,7 @@ export interface CompanyDetails {
     instrumentSymbol: string;
     companyName: string;
     instrumentName: string;
+    scoringState: ScoringState;
 
     // Inputs
     pricePerShare: number;
@@ -45,8 +52,16 @@ export interface CompanyDetails {
     oldestRetainedEarningsEstimated: boolean;
     /** The currency the company reports in; null when not known. */
     reportingCurrency: string | null;
-    /** The rate the figures were converted at into the currency of the price; 1 when not converted. */
+    /** The month-end rate the figures were converted at into the currency of the price; 1 when not converted. */
     currencyRate: number;
+    /** The date of currencyRate (yyyy-MM-dd); null when not converted. */
+    currencyRateDate: string | null;
+    /** Where currencyRate came from: 'boc' (Bank of Canada) or 'frankfurter-ecb' (the ECB, the fallback); null when not converted. */
+    currencyRateSource: string | null;
+    /** A needed rate was missing: the figures are unconverted, in displayCurrency, and the price checks are n/a. */
+    fxMissing: boolean;
+    /** The currency of the figures: the price's, or the reporting currency when its rate was missing; null when not scored. */
+    displayCurrency: string | null;
     /** V5: a bank's, lender's, insurer's or investment company's checks, which the score is made of; null for others. */
     financialScorecard: FinancialScorecard | null;
 
@@ -96,6 +111,8 @@ export interface CompanyDetails {
     roeConsistencyMinUsableYears: number;
     /** The est. return, in percent, that maxPrice is set for. */
     maxPriceTargetReturnPct: number;
+    /** The ordinary checks' pass conditions, in check order, from the core (check 2's floor in the price currency); null on a financial scorecard or when not scored. */
+    ordinaryCheckThresholds: string[] | null;
     doesPassCheck_Overall: boolean;
     overallScore: number;
     notAvailableCount: number;
@@ -103,17 +120,19 @@ export interface CompanyDetails {
 
 export type FinancialGroup = 'Bank' | 'Lender' | 'Insurer' | 'Investment';
 
-/** One check of the financial scorecard. `value` is in `unit`: percent (already x100), money, times or years. */
+/** One check of the financial scorecard. `value` is in `unit`: percent (already x100), money, times, a ratio (a fraction) or years. */
 export interface FinancialCheck {
     number: number;
     name: string;
+    /** The pass condition as the core states it, e.g. '≥ 5' (in `unit`), '> 187500000 CAD'. */
+    threshold: string;
     result: CheckResult;
     value: number | null;
-    unit: 'percent' | 'money' | 'times' | 'years';
+    unit: 'percent' | 'money' | 'times' | 'ratio' | 'years';
     outOf: number | null;
 }
 
-/** V5 (FinancialScorecard.cs): the checks and the figures behind them, computed by the backend. */
+/** V5 (FinancialScorecard.cs): the core's financial checks and the figures behind them. */
 export interface FinancialScorecard {
     group: FinancialGroup;
     checks: FinancialCheck[];
