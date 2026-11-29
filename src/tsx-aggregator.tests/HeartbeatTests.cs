@@ -65,6 +65,7 @@ public sealed class HeartbeatTests {
         var services = new ServiceCollection();
         _ = services.AddSingleton<ILogger<StocksDataRequestsProcessor>>(logger);
         _ = services.AddSingleton(new Mock<IDbmService>().Object);
+        _ = services.AddSingleton(FakeQuoteService.PricingEverySymbol(10M));
 
         await ExpectHeartbeat(new StocksDataRequestsProcessor(services.BuildServiceProvider()), logger,
             m => m == "StocksDataFetchingService heartbeat");

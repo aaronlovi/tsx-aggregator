@@ -38,6 +38,7 @@ public sealed class StocksDataRequestsProcessorLoopTests : IAsyncLifetime {
         var services = new ServiceCollection();
         _ = services.AddSingleton<ILogger<StocksDataRequestsProcessor>>(new NullLogger<StocksDataRequestsProcessor>());
         _ = services.AddSingleton(_dbm.Object);
+        _ = services.AddSingleton(FakeQuoteService.PricingEverySymbol(10M));
         _processor = new StocksDataRequestsProcessor(services.BuildServiceProvider());
         await _processor.StartAsync(CancellationToken.None);
         return _processor;

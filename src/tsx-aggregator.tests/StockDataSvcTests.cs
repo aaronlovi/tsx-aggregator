@@ -19,8 +19,8 @@ using Xunit;
 namespace tsx_aggregator.tests;
 
 /// <summary>
-/// The gRPC handlers of StockDataSvc (code review R40, part 1): GetStocksData and GetStocksDetail fill each price from
-/// the quote service (the list drops a company without one, the details keep it at price 0), GetStockSearchResults
+/// The gRPC handlers of StockDataSvc (code review R40, part 1): GetStocksData and GetStocksDetail wait for the quote
+/// service and pass the processor's reply through (it fills the prices since T7b1), GetStockSearchResults
 /// passes the search service's results through, SetPriorityCompanies and GetPriorityCompanies reach the registry
 /// through a running (paused) RawCollector, and GetDashboardStats passes the processor's reply through. The request
 /// processor, quote service and search service are mocks that complete the posted requests.
@@ -34,7 +34,6 @@ public sealed class StockDataSvcTests : IAsyncLifetime {
     private readonly Mock<ISearchService> _search = new(MockBehavior.Strict);
     private readonly Mock<IDbmService> _dbm = new();
     private readonly List<StocksDataRequestsInputBase> _processorRequests = [];
-    private readonly List<IReadOnlyList<string>> _quoteRequests = [];
     private readonly Registry _registry = TestDataFactory.CreateRegistryWithInstruments(
         ("NMR", "NMR.UN", Tsx), ("CSH", "CSH", Tsx), ("BLQ", "BLQ", Tsx));
     private ServiceProvider? _services;
@@ -94,14 +93,6 @@ public sealed class StockDataSvcTests : IAsyncLifetime {
             })
             .Returns(true);
 
-    private void QuotesReply(object? prices) =>
-        _quotes.Setup(q => q.PostRequest(It.IsAny<QuoteServiceInputBase>()))
-            .Callback<QuoteServiceInputBase>(req => {
-                _quoteRequests.Add([.. ((QuoteServiceFillPricesForSymbolsInput)req).Symbols]);
-                _ = req.Completed.TrySetResult(prices);
-            })
-            .Returns(true);
-
     private static GetStocksDataReplyItem Item(string instrumentSymbol) => new() {
         Exchange = Tsx,
         CompanySymbol = instrumentSymbol.Split('.')[0],
@@ -121,25 +112,26 @@ public sealed class StockDataSvcTests : IAsyncLifetime {
     // ---- GetStocksData ----
 
     [Fact]
-    public async Task GetStocksData_FillsPricesAndDropsCompaniesWithoutAQuote() {
-        ProcessorReplies(StocksReply("NMR.UN", "CSH", "BLQ", "XTR"));
-        QuotesReply(new Dictionary<string, decimal> { ["NMR.UN"] = 18.42M, ["BLQ"] = 0.035M, ["XTR"] = 121.5M });
+    public async Task GetStocksData_WhenTheProcessorReplies_PassesItsPricedReplyThroughWithoutAskingForQuotes() {
+        // The processor fills the prices (StocksDataRequestsProcessorPriceTests), since it scores with them.
+        GetStocksDataReply processed = StocksReply("NMR.UN", "BLQ");
+        processed.StocksData[0].PerSharePrice = 18.42M;
+        processed.StocksData[1].PerSharePrice = 0.035M;
+        ProcessorReplies(processed);
 
         GetStocksDataReply reply = await BuildService()
             .GetStocksData(new GetStocksDataRequest { Exchange = Tsx }, new TestServerCallContext()).WaitAsync(Deadline);
 
-        reply.Success.Should().BeTrue();
-        reply.StocksData.Select(i => (i.InstrumentSymbol, (decimal)i.PerSharePrice)).Should().Equal(
-            ("NMR.UN", 18.42M), ("BLQ", 0.035M), ("XTR", 121.5M));
-        _processorRequests.Should().ContainSingle().Which.Should().BeOfType<GetStocksForExchangeRequest>()
-            .Which.Exchange.Should().Be(Tsx);
-        _quoteRequests.Should().ContainSingle().Which.Should().Equal("NMR.UN", "CSH", "BLQ", "XTR");
+        Assert.True(reply.Success);
+        Assert.Same(processed, reply);
+        Assert.Equal(18.42M, (decimal)reply.StocksData[0].PerSharePrice);
+        Assert.Equal(Tsx, Assert.IsType<GetStocksForExchangeRequest>(Assert.Single(_processorRequests)).Exchange);
+        _quotes.Verify(q => q.PostRequest(It.IsAny<QuoteServiceInputBase>()), Times.Never);
     }
 
     [Fact]
     public async Task GetStocksData_ProcessorFailure_IsPassedThrough() {
         ProcessorReplies(new GetStocksDataReply { Success = false, ErrorMessage = "connection refused" });
-        QuotesReply(new Dictionary<string, decimal>());
 
         GetStocksDataReply reply = await BuildService()
             .GetStocksData(new GetStocksDataRequest { Exchange = Tsx }, new TestServerCallContext()).WaitAsync(Deadline);
@@ -161,31 +153,14 @@ public sealed class StockDataSvcTests : IAsyncLifetime {
     }
 
     [Fact]
-    public async Task GetStocksData_QuoteServiceRejectsThePost_Fails() {
-        ProcessorReplies(StocksReply("NMR.UN"));
-        _ = _quotes.Setup(q => q.PostRequest(It.IsAny<QuoteServiceInputBase>())).Returns(false);
+    public async Task GetStocksData_WrongReplyType_Fails() {
+        ProcessorReplies(new GetStocksDetailReply { Success = true });
 
         GetStocksDataReply reply = await BuildService()
             .GetStocksData(new GetStocksDataRequest { Exchange = Tsx }, new TestServerCallContext()).WaitAsync(Deadline);
 
-        reply.Success.Should().BeFalse();
-        reply.StocksData.Should().BeEmpty();
-    }
-
-    [Fact]
-    public async Task GetStocksData_WrongReplyTypes_Fail() {
-        ProcessorReplies(new GetStocksDetailReply { Success = true });
-        GetStocksDataReply wrongProcessorReply = await BuildService()
-            .GetStocksData(new GetStocksDataRequest { Exchange = Tsx }, new TestServerCallContext()).WaitAsync(Deadline);
-
-        ProcessorReplies(StocksReply("NMR.UN"));
-        QuotesReply(new List<decimal> { 18.42M });
-        GetStocksDataReply wrongQuotesReply = await BuildService()
-            .GetStocksData(new GetStocksDataRequest { Exchange = Tsx }, new TestServerCallContext()).WaitAsync(Deadline);
-
-        wrongProcessorReply.Success.Should().BeFalse();
-        wrongQuotesReply.Success.Should().BeFalse();
-        wrongQuotesReply.StocksData.Should().BeEmpty();
+        Assert.False(reply.Success);
+        Assert.Empty(reply.StocksData);
     }
 
     // ---- GetStocksDetail ----
@@ -194,38 +169,22 @@ public sealed class StockDataSvcTests : IAsyncLifetime {
         new() { Success = true, StockDetail = Item(instrumentSymbol) };
 
     [Fact]
-    public async Task GetStocksDetail_FillsThePrice() {
-        ProcessorReplies(DetailReply("NMR.UN"));
-        QuotesReply(new Dictionary<string, decimal> { ["NMR.UN"] = 18.42M });
+    public async Task GetStocksDetail_WhenTheProcessorReplies_PassesItsPricedReplyThroughWithoutAskingForAQuote() {
+        GetStocksDetailReply processed = DetailReply("NMR.UN");
+        processed.StockDetail.PerSharePrice = 18.42M;
+        ProcessorReplies(processed);
 
         GetStocksDetailReply reply = await BuildService()
             .GetStocksDetail(new GetStocksDetailRequest { Exchange = Tsx, InstrumentSymbol = "NMR.UN" }, new TestServerCallContext())
             .WaitAsync(Deadline);
 
-        reply.Success.Should().BeTrue();
-        reply.StockDetail.InstrumentSymbol.Should().Be("NMR.UN");
-        ((decimal)reply.StockDetail.PerSharePrice).Should().Be(18.42M);
-        GetStockDetailsForExchangeRequest posted = _processorRequests.Should().ContainSingle()
-            .Which.Should().BeOfType<GetStockDetailsForExchangeRequest>().Subject;
-        posted.Exchange.Should().Be(Tsx);
-        posted.InstrumentSymbol.Should().Be("NMR.UN");
-        _quoteRequests.Should().ContainSingle().Which.Should().Equal("NMR.UN");
-    }
-
-    [Fact]
-    public async Task GetStocksDetail_NoQuote_KeepsTheCompanyAtPriceZero() {
-        // Unlike the list, the details page still shows the company; price 0 makes market cap and upside n/a.
-        ProcessorReplies(DetailReply("CSH"));
-        QuotesReply(new Dictionary<string, decimal>());
-
-        GetStocksDetailReply reply = await BuildService()
-            .GetStocksDetail(new GetStocksDetailRequest { Exchange = Tsx, InstrumentSymbol = "CSH" }, new TestServerCallContext())
-            .WaitAsync(Deadline);
-
-        reply.Success.Should().BeTrue();
-        reply.StockDetail.InstrumentSymbol.Should().Be("CSH");
-        ((decimal)reply.StockDetail.PerSharePrice).Should().Be(0M);
-        CompanyFullDetailReport.FromReplyItem(reply.StockDetail).CurMarketCap.Should().BeNull();
+        Assert.True(reply.Success);
+        Assert.Same(processed, reply);
+        Assert.Equal(18.42M, (decimal)reply.StockDetail.PerSharePrice);
+        GetStockDetailsForExchangeRequest posted = Assert.IsType<GetStockDetailsForExchangeRequest>(Assert.Single(_processorRequests));
+        Assert.Equal(Tsx, posted.Exchange);
+        Assert.Equal("NMR.UN", posted.InstrumentSymbol);
+        _quotes.Verify(q => q.PostRequest(It.IsAny<QuoteServiceInputBase>()), Times.Never);
     }
 
     [Fact]

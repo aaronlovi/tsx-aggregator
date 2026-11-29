@@ -35,13 +35,11 @@ public class StockDataSvc : StockDataService.StockDataServiceBase {
             async (reqId, ct) => {
                 await WaitUntilReadyAsync(handler, "QuoteService", _quotesService.QuoteServiceReady.Task, ct);
 
+                // The processor fills the prices (and drops a company without one), since it scores with them.
                 GetStocksDataReply reply = await PostAndAwaitAsync<GetStocksForExchangeRequest, GetStocksDataReply>(handler,
                     cts => new(reqId, request.Exchange, cts), _requestProcessor.PostRequest, PostTexts.ToRequestProcessor, ct);
 
-                IDictionary<string, decimal> prices = await GetPricesAsync(handler, reqId, StockPrices.InstrumentSymbols(reply), ct);
-                int numItemsMissingPrices = StockPrices.FillAndDropUnpriced(reply, prices);
-
-                _logger.LogInformation("GetStocksData - complete. Num items missing prices {NumItemsMissingPrices}", numItemsMissingPrices);
+                _logger.LogInformation("GetStocksData - complete. {NumItems} companies", reply.StocksData.Count);
                 return reply;
             },
             scope: [new(LogUtils.ExchangeContext, request.Exchange)]);
@@ -60,14 +58,6 @@ public class StockDataSvc : StockDataService.StockDataServiceBase {
                 if (!reply.Success || reply.StockDetail is null) {
                     _logger.LogWarning("GetStocksDetail - No data found for {InstrumentSymbol}", request.InstrumentSymbol);
                     return reply;
-                }
-
-                // Unlike the list, the details keep a company without a price (at price 0).
-                IDictionary<string, decimal> prices = await GetPricesAsync(handler, reqId, [request.InstrumentSymbol], ct);
-                if (prices.TryGetValue(request.InstrumentSymbol, out decimal price)) {
-                    reply.StockDetail.PerSharePrice = price;
-                } else {
-                    _logger.LogWarning("GetStocksDetail - Failed to get price");
                 }
 
                 _logger.LogInformation("GetStocksDetail - complete");
@@ -214,9 +204,6 @@ public class StockDataSvc : StockDataService.StockDataServiceBase {
         public static readonly PostTexts ToRequestProcessor = new(
             "Failed to post request to request processor, aborting", "Failed to post request",
             "Received invalid response", "Got an invalid repsonse");
-        public static readonly PostTexts ToQuotesService = new(
-            "Failed to post request to quotes service, aborting", "Failed to post request to quotes service",
-            "Received invalid response from quotes service", "Got an invalid repsonse from quotes service");
         public static readonly PostTexts ToSearchService = new(
             "Failed to post request to search service, aborting", "Failed to post request",
             "Received invalid response", "Got an invalid repsonse");
@@ -248,10 +235,6 @@ public class StockDataSvc : StockDataService.StockDataServiceBase {
         }
         return result;
     }
-
-    private Task<IDictionary<string, decimal>> GetPricesAsync(string handler, long reqId, List<string> symbols, CancellationToken ct) =>
-        PostAndAwaitAsync<QuoteServiceFillPricesForSymbolsInput, IDictionary<string, decimal>>(handler,
-            cts => new(reqId, cts, symbols), _quotesService.PostRequest, PostTexts.ToQuotesService, ct);
 
     private async Task WaitUntilReadyAsync(string handler, string serviceName, Task ready, CancellationToken ct) {
         _logger.LogInformation("{Handler} - Waiting for {ServiceName} to be ready", handler, serviceName);

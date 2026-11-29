@@ -24,6 +24,7 @@ public class StocksDataRequestsProcessor : BackgroundService, IStocksDataRequest
     private readonly ILogger _logger;
     private readonly IDbmService _dbm;
     private readonly IServiceProvider _svp;
+    private readonly IQuoteService _quotes;
     private readonly Channel<StocksDataRequestsInputBase> _inputChannel;
     private readonly ScoringOptions _scoring;
 
@@ -31,6 +32,7 @@ public class StocksDataRequestsProcessor : BackgroundService, IStocksDataRequest
         _logger = svp.GetRequiredService<ILogger<StocksDataRequestsProcessor>>();
         _dbm = svp.GetRequiredService<IDbmService>();
         _svp = svp;
+        _quotes = svp.GetRequiredService<IQuoteService>();
         _inputChannel = Channel.CreateUnbounded<StocksDataRequestsInputBase>();
         _scoring = svp.GetService<IOptions<ScoringOptions>>()?.Value ?? new ScoringOptions();
 
@@ -109,6 +111,17 @@ public class StocksDataRequestsProcessor : BackgroundService, IStocksDataRequest
                 reply.StocksData.Add(item);
         }
 
+        if (res.Success && reply.StocksData.Count > 0) {
+            Result<IDictionary<string, decimal>> prices = await GetPrices(request.ReqId, StockPrices.InstrumentSymbols(reply), ct);
+            if (prices.Success) {
+                int numItemsMissingPrices = StockPrices.FillAndDropUnpriced(reply, prices.Data!);
+                _logger.LogInformation("ProcessGetStocksForExchangeRequest - {NumItems} priced, {NumItemsMissingPrices} without a price dropped",
+                    reply.StocksData.Count, numItemsMissingPrices);
+            } else {
+                reply = new GetStocksDataReply { Success = false, ErrorMessage = prices.ErrMsg };
+            }
+        }
+
         _ = request.Completed.TrySetResult(reply);
     }
 
@@ -139,7 +152,36 @@ public class StocksDataRequestsProcessor : BackgroundService, IStocksDataRequest
             reply.StockDetail = TryBuildReplyItem("ProcessGetStockDetailsRequest", request.Exchange, res.Data);
         }
 
+        // Unlike the list, the details keep a company without a price (at price 0).
+        if (reply.StockDetail is GetStocksDataReplyItem detail) {
+            Result<IDictionary<string, decimal>> prices = await GetPrices(request.ReqId, [detail.InstrumentSymbol], ct);
+            if (!prices.Success)
+                reply = new GetStocksDetailReply { Success = false, ErrorMessage = prices.ErrMsg };
+            else if (prices.Data!.TryGetValue(detail.InstrumentSymbol, out decimal price))
+                detail.PerSharePrice = price;
+            else
+                _logger.LogWarning("ProcessGetStockDetailsRequest - No price");
+        }
+
         _ = request.Completed.TrySetResult(reply);
+    }
+
+    /// <summary>
+    /// The quote service's prices for <paramref name="instrumentSymbols"/>; a symbol without a quote is left out. A failure
+    /// carries the error message the reply gives the API (typo included, as it always has).
+    /// </summary>
+    private async Task<Result<IDictionary<string, decimal>>> GetPrices(long reqId, List<string> instrumentSymbols, CancellationToken ct) {
+        (bool posted, object? response) = await ServiceRequests.PostAndAwaitAsync(
+            cts => new QuoteServiceFillPricesForSymbolsInput(reqId, cts, instrumentSymbols), _quotes.PostRequest, ct);
+        if (!posted) {
+            _logger.LogWarning("Failed to post request to quotes service, aborting");
+            return Result<IDictionary<string, decimal>>.SetFailure("Failed to post request to quotes service");
+        }
+        if (response is not IDictionary<string, decimal> prices) {
+            _logger.LogWarning("Received invalid response from quotes service");
+            return Result<IDictionary<string, decimal>>.SetFailure("Got an invalid repsonse from quotes service");
+        }
+        return Result<IDictionary<string, decimal>>.SetSuccess(prices);
     }
 
     /// <summary>
@@ -181,7 +223,7 @@ public class StocksDataRequestsProcessor : BackgroundService, IStocksDataRequest
             CurrentShortTermDebt = fields.CurShortTermDebt,
             CurrentRetainedEarningsEstimated = fields.CurRetainedEarningsEstimated,
             OldestRetainedEarningsEstimated = fields.OldestRetainedEarningsEstimated,
-            PerSharePrice = 0M, // To be filled out later by the quotes service
+            PerSharePrice = 0M, // Filled from the quote service once every item is built; 0 without a quote
             NumAnnualProcessedCashFlowReports = dto.NumAnnualCashFlowReports,
             RoeConsistencyMinYears = scoring.RoeConsistencyMinYears,
             RoeConsistencyWindowYears = scoring.RoeConsistencyWindowYears,

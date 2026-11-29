@@ -254,14 +254,14 @@ public class TopScoreAlertServiceTests {
         emailService.Verify(m => m.SendEmailAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
-    private static async Task<Mock<IEmailService>> RunFirstCycleWithTestEmail(GetStocksDataReply reply, IDictionary<string, decimal> prices) {
+    private static async Task<Mock<IEmailService>> RunFirstCycleWithTestEmail(GetStocksDataReply reply, Mock<IQuoteService> quotes) {
         var emailService = new Mock<IEmailService>();
         _ = emailService.Setup(m => m.SendEmailAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(true);
         var settings = CreateValidSettings();
         settings.SendTestEmailOnStartup = true;
         var service = new TopScoreAlertService(
-            SetupRequestProcessor(reply).Object, SetupQuoteService(prices).Object, emailService.Object,
+            SetupRequestProcessor(reply).Object, quotes.Object, emailService.Object,
             Options.Create(settings), new Mock<ILogger<TopScoreAlertService>>().Object);
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
@@ -272,26 +272,15 @@ public class TopScoreAlertServiceTests {
     }
 
     [Fact]
-    public async Task ExecuteAsync_CompanyWithoutAQuote_IsLeftOutOfTheList() {
-        // Both companies carry a price of 50 from the request processor, but only ABC has a quote, so DEF is dropped.
-        var reply = CreateReplyWithItems(("ABC.TO", "ABC Corp"), ("DEF.TO", "DEF Inc"));
+    public async Task ExecuteAsync_WhenTheProcessorReplies_UsesItsPricesWithoutAskingForQuotes() {
+        // The processor fills the prices and drops the unquoted companies (StocksDataRequestsProcessorPriceTests).
+        var reply = CreateReplyWithItems(("ABC.TO", "ABC Corp"));
+        Mock<IQuoteService> quotes = SetupQuoteService(new Dictionary<string, decimal>());
 
-        Mock<IEmailService> emailService = await RunFirstCycleWithTestEmail(reply, new Dictionary<string, decimal> { ["ABC.TO"] = 50M });
+        Mock<IEmailService> emailService = await RunFirstCycleWithTestEmail(reply, quotes);
 
         emailService.Verify(m => m.SendEmailAsync(
-            It.IsAny<string>(),
-            It.Is<string>(b => b.Contains("ABC.TO") && !b.Contains("DEF.TO")),
-            It.IsAny<string?>(),
-            It.IsAny<CancellationToken>()), Times.Once);
-    }
-
-    [Fact]
-    public async Task ExecuteAsync_QuotedPrice_ReplacesTheProcessorPrice() {
-        // At 50 ABC scores 16 of 16; at the quoted 100,000 it is far too expensive to be a top-score company.
-        var reply = CreateReplyWithItems(("ABC.TO", "ABC Corp"));
-
-        Mock<IEmailService> emailService = await RunFirstCycleWithTestEmail(reply, new Dictionary<string, decimal> { ["ABC.TO"] = 100_000M });
-
-        emailService.Verify(m => m.SendEmailAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
+            It.IsAny<string>(), It.Is<string>(b => b.Contains("ABC.TO")), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Once);
+        quotes.Verify(m => m.PostRequest(It.IsAny<QuoteServiceInputBase>()), Times.Never);
     }
 }

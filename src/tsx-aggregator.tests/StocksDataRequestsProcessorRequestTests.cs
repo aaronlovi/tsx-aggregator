@@ -56,6 +56,7 @@ public sealed class StocksDataRequestsProcessorRequestTests : IAsyncLifetime {
         var services = new ServiceCollection();
         _ = services.AddSingleton<ILogger<StocksDataRequestsProcessor>>(new NullLogger<StocksDataRequestsProcessor>());
         _ = services.AddSingleton(_dbm.Object);
+        _ = services.AddSingleton(FakeQuoteService.PricingEverySymbol(10M));
         _ = services.AddSingleton(Options.Create(Scoring));
         _processor = new StocksDataRequestsProcessor(services.BuildServiceProvider());
         await _processor.StartAsync(CancellationToken.None);
@@ -216,7 +217,7 @@ public sealed class StocksDataRequestsProcessorRequestTests : IAsyncLifetime {
         ((decimal?)item.MaxPriceTargetReturnPct).Should().Be(7.5m);
 
         // Filled in later by StockDataSvc from the quote service.
-        ((decimal)item.PerSharePrice).Should().Be(0m);
+        ((decimal)item.PerSharePrice).Should().Be(10m); // FakeQuoteService's price
     }
 
     [Fact]

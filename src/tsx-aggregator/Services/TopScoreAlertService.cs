@@ -68,7 +68,7 @@ internal class TopScoreAlertService : BackgroundService {
     private async Task CheckAndAlertAsync(CancellationToken ct) {
         long reqId = Interlocked.Increment(ref _reqId);
 
-        // Step 1: Get stock data from DB
+        // Step 1: Get the companies, priced, from the request processor
         (bool posted, object? response) = await ServiceRequests.PostAndAwaitAsync(
             cts => new GetStocksForExchangeRequest(reqId, "TSX", cts), _requestProcessor.PostRequest, ct);
         if (!posted) {
@@ -80,37 +80,21 @@ internal class TopScoreAlertService : BackgroundService {
             return;
         }
 
-        // Step 2: Fill prices from QuoteService
-        List<string> symbols = StockPrices.InstrumentSymbols(reply);
-        (posted, response) = await ServiceRequests.PostAndAwaitAsync(
-            cts => new QuoteServiceFillPricesForSymbolsInput(reqId, cts, symbols), _quotesService.PostRequest, ct);
-        if (!posted) {
-            _logger.LogWarning("TopScoreAlertService - Failed to post request to quotes service");
-            return;
-        }
-        if (response is not IDictionary<string, decimal> prices) {
-            _logger.LogWarning("TopScoreAlertService - Received invalid response from quotes service");
-            return;
-        }
+        // The processor filled the prices and dropped the companies without one.
+        _logger.LogInformation("TopScoreAlertService - Fetched {Count} priced companies", reply.StocksData.Count);
 
-        // Step 3: Remove items missing prices
-        int numItemsMissingPrices = StockPrices.FillAndDropUnpriced(reply, prices);
-
-        _logger.LogInformation("TopScoreAlertService - Fetched {Count} companies, {Missing} missing prices",
-            reply.StocksData.Count, numItemsMissingPrices);
-
-        // Step 4: Construct CompanyFullDetailReport objects
+        // Step 2: Construct CompanyFullDetailReport objects
         var reports = new List<CompanyFullDetailReport>();
         foreach (GetStocksDataReplyItem item in reply.StocksData) {
             reports.Add(CompanyFullDetailReport.FromReplyItem(item));
         }
 
-        // Step 5: Compute top-score list
+        // Step 3: Compute top-score list
         IReadOnlyList<TopScoreCompany> currentList = TopScoreDiffComputer.ComputeTopScoreList(reports, DateTimeOffset.UtcNow);
 
         _logger.LogInformation("TopScoreAlertService - Found {Count} top-score companies", currentList.Count);
 
-        // Step 6: First run establishes baseline (or sends test email if configured)
+        // Step 4: First run establishes baseline (or sends test email if configured)
         if (_previousList is null) {
             if (_settings.SendTestEmailOnStartup && currentList.Count > 0) {
                 _logger.LogInformation("TopScoreAlertService - SendTestEmailOnStartup enabled, sending initial list as test email");
@@ -127,7 +111,7 @@ internal class TopScoreAlertService : BackgroundService {
             return;
         }
 
-        // Step 7: Compute diff
+        // Step 5: Compute diff
         TopScoreDiff? diff = TopScoreDiffComputer.ComputeDiff(_previousList, currentList);
         if (diff is null) {
             _logger.LogInformation("TopScoreAlertService - No change in top-score list");
@@ -135,7 +119,7 @@ internal class TopScoreAlertService : BackgroundService {
             return;
         }
 
-        // Step 8: Send email alert
+        // Step 6: Send email alert
         string subject = TopScoreDiffComputer.FormatAlertSubject(diff);
         string plainBody = TopScoreDiffComputer.FormatAlertBody(diff);
         string htmlBody = TopScoreDiffComputer.FormatAlertBodyHtml(diff);
