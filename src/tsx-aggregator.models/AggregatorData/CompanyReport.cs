@@ -171,6 +171,45 @@ public class CompanyReport
         CalcReturnOnEquityInputs();
         CalcLatestYear();
         CalcFinancialInputs();
+        IsProcessed = true;
+    }
+
+    #endregion
+
+    #region SHARED SCORING CORE ADAPTER INPUTS
+
+    /// <summary>True once <see cref="ProcessReports"/> has run: the adapter reads only processed reports.</summary>
+    internal bool IsProcessed { get; private set; }
+
+    /// <summary>
+    /// The annual cash-flow statements that count as years, oldest first: after V12b and V12, with their figures (the
+    /// capex fields after V11 and V7, which the shared core's adapter doesn't use).
+    /// </summary>
+    internal IReadOnlyDictionary<DateOnly, CashFlowItem> AnnualCashFlowItems => _annualProcessedCashFlowItems;
+
+    /// <summary>
+    /// The latest period end of any annual or quarterly report kept after V12b (W-5, W-8): every statement type, so a
+    /// newer quarter counts even without an annual set. Null when there is no report.
+    /// </summary>
+    internal DateOnly? NewestKeptReportDate
+    {
+        get
+        {
+            DateOnly? newest = null;
+            // V12's dropped statements count too: as measured in M-17 (g), and one is always within 330 days of a year.
+            SortedDictionary<DateOnly, RawReportDataMap>[] keptReports = [
+                _annualRawCashFlowReports, _annualRawIncomeStatements, _annualRawBalanceSheets,
+                _nonAnnualRawCashFlowReports, _nonAnnualRawIncomeStatements, _nonAnnualRawBalanceSheets];
+            foreach (SortedDictionary<DateOnly, RawReportDataMap> reports in keptReports)
+            {
+                foreach (DateOnly date in reports.Keys)
+                {
+                    if (newest is not DateOnly current || date > current)
+                        newest = date;
+                }
+            }
+            return newest;
+        }
     }
 
     #endregion
