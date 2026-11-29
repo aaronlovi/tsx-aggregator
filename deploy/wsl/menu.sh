@@ -118,6 +118,82 @@ compare_snapshots() {
     diff_snapshots "$older" "$newer"
 }
 
+# Takes a snapshot ($1 = processed or raw, $2 = label); its summary goes to stderr and into the variable
+# "snapshot_summary", its file path into "snapshot_file". Returns 1 if the snapshot fails.
+take_snapshot() {
+    local log
+    log=$(mktemp)
+    snapshot_file=$(tsx_ops snapshot --source "$1" --label "$2" 2>"$log" | tail -1)
+    local status=$?
+    cat "$log" >&2
+    snapshot_summary=$(grep -o 'Wrote .*' "$log" | tail -1)
+    rm -f "$log"
+    [ "$status" -eq 0 ] && [ -f "$snapshot_file" ]
+}
+
+# Runbook 5 step 7 and 7.4 after a rebuild: waits for the Aggregator's queue, counts the core's rejections, takes
+# a processed and a raw snapshot, compares them, and diffs against an earlier snapshot (default: the newest one
+# before these two). $1 (optional) = when the rebuild was queued, for the rejection count (docker logs --since);
+# without it, the whole log since tsx-aggregator started. Ends with a summary to paste.
+check_rebuild() {
+    local since=${1:-} rejected label processed raw identical baseline="" diff_file="" default="" i
+    echo "== waiting for the Aggregator's queue"
+    if ! tsx_ops events --wait; then
+        echo "The queue hasn't drained. Look at menu 12, then run this again (20)."
+        return 1
+    fi
+
+    echo
+    if ! docker container inspect tsx-aggregator >/dev/null 2>&1; then
+        rejected="not counted (no tsx-aggregator container)"
+    elif [ -n "$since" ]; then
+        rejected="$(docker logs --since "$since" tsx-aggregator 2>&1 | grep -c 'the scoring core rejected') (since $since)"
+    else
+        rejected="$(docker logs tsx-aggregator 2>&1 | grep -c 'the scoring core rejected') (since tsx-aggregator started)"
+    fi
+    echo "Rejected by the scoring core: $rejected"
+
+    echo
+    read -rp "Label for the two snapshots [rebuild]: " label
+    label=${label:-rebuild}
+    take_snapshot processed "$label" || { echo "The processed snapshot failed."; return 1; }
+    processed=$snapshot_file
+    local processed_summary=$snapshot_summary
+    take_snapshot raw "$label-raw" || { echo "The raw snapshot failed."; return 1; }
+    raw=$snapshot_file
+    local raw_summary=$snapshot_summary
+    if cmp -s "$processed" "$raw"; then identical="IDENTICAL"; else identical="DIFFERENT (rerun 21 on the two for the rows)"; fi
+    echo "processed = raw: $identical"
+
+    echo
+    echo "Baseline to diff against (Enter: the newest before these two):"
+    list_files "$snapshots" '*.csv' || return 1
+    # Not one of the pair: taken in the same second, "-raw" sorts before ".csv"
+    for i in "${!files[@]}"; do
+        if [[ ${files[i]} < $(basename "$processed") ]] && [ "${files[i]}" != "$(basename "$raw")" ]; then
+            default=$((i + 1))
+            break
+        fi
+    done
+    if [ -n "$default" ] && baseline=$(choose_file "$default" "Baseline:" "$snapshots"); then
+        echo
+        diff_snapshots "$baseline" "$processed" && diff_file="${processed%.csv}.vs-$(basename "$baseline" | cut -c1-15).diff.md"
+    else
+        echo "No baseline: no diff."
+    fi
+
+    echo
+    echo "== rebuild check (paste from here)"
+    echo "Rejected by the scoring core: $rejected"
+    echo "processed: $(basename "$processed"): $processed_summary"
+    echo "raw:       $(basename "$raw"): $raw_summary"
+    echo "processed = raw: $identical"
+    if [ -n "$diff_file" ]; then
+        echo "Against $(basename "$baseline"): $(grep -m1 'changed score' "$diff_file")"
+        grep -E '^- \*\*(14\+|15\+|16/16)\*\*' "$diff_file"
+    fi
+}
+
 address() {
     ip -4 -o addr show scope global 2>/dev/null | awk '{print $4}' | cut -d/ -f1 | grep -v '^172\.' | head -1
 }
@@ -146,7 +222,8 @@ while :; do
   11  Resume scraping
   12  Event queue
   13  Take a score snapshot
-  14  Rebuild all processed reports (dry run first)
+  14  Rebuild all processed reports (dry run first, then the check of 20)
+  20  Check a rebuild (wait, rejections, snapshots, diff)
   21  Compare two snapshots (saved as .diff.md)
 
   Maintenance
@@ -179,7 +256,10 @@ EOF
             tsx_ops snapshot --source processed --label "${label:-manual}"; pause_for_enter ;;
         14) tsx_ops requeue --all
             echo
-            confirm "Queue them all for a rebuild? Back up first (15) if unsure." && tsx_ops requeue --all --execute
+            if confirm "Queue them all for a rebuild? Back up first (15) if unsure."; then
+                since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+                tsx_ops requeue --all --execute && echo && check_rebuild "$since"
+            fi
             pause_for_enter ;;
         15) mkdir -p "$backups"
             f="$backups/tsx-$(date +%Y%m%d-%H%M).dump"
@@ -196,6 +276,7 @@ EOF
             fi
             pause_for_enter ;;
         19) confirm "Empty the priority queue?" && tsx_ops priority clear --execute; pause_for_enter ;;
+        20) check_rebuild; pause_for_enter ;;
         21) compare_snapshots; pause_for_enter ;;
         q|Q) exit 0 ;;
         *) echo "Unknown choice: $choice" ;;
