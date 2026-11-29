@@ -99,7 +99,6 @@ public sealed class StockDataSvcTests : IAsyncLifetime {
         InstrumentSymbol = instrumentSymbol,
         CompanyName = instrumentSymbol + " Corp",
         CurrentNumShares = 50_000_000,
-        CurrentTotalShareholdersEquity = 900_000_000,
         PerSharePrice = 0M,
     };
 

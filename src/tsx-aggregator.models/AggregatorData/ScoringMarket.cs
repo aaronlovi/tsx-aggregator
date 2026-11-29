@@ -15,6 +15,10 @@ public static class ScoringMarket {
     /// <summary>The currency of the USD book value floor (checks 2 and F-2).</summary>
     private const string FloorCurrency = "USD";
 
+    /// <summary>A ".U" instrument trades in US dollars on the TSX (FFH.U, CEF.U); the rest, ".UN" units too, in CAD.</summary>
+    public static string ListingCurrency(string instrumentSymbol) =>
+        instrumentSymbol.EndsWith(".U", StringComparison.Ordinal) ? "USD" : "CAD";
+
     /// <param name="pricePerShare">In the listing currency; null or ≤ 0 = no quote.</param>
     /// <param name="reportingCurrencyOverride">reporting_currency_overrides' currency, or null.</param>
     /// <param name="rateOf">Units of the second currency per unit of the first; null = no rate (the snapshot's Get).</param>
@@ -22,7 +26,7 @@ public static class ScoringMarket {
         string? reportingCurrencyOverride, DateOnly scoringDate, Func<string, string, FxConversion?> rateOf) {
         ArgumentNullException.ThrowIfNull(figures);
         ArgumentNullException.ThrowIfNull(rateOf);
-        string priceCurrency = ProcessedReportFields.ListingCurrency(instrumentSymbol);
+        string priceCurrency = ListingCurrency(instrumentSymbol);
         string reportingCurrency = reportingCurrencyOverride ?? figures.ReportingCurrency;
         return new MarketInput(
             PricePerShare: pricePerShare,
@@ -45,7 +49,7 @@ public static class ScoringMarket {
         string reportingCurrency = reportingCurrencyOverride ?? figures.ReportingCurrency;
         if (CurrencyCode.IsValid(reportingCurrency))
             _ = currencies.Add(reportingCurrency);
-        _ = currencies.Add(ProcessedReportFields.ListingCurrency(instrumentSymbol));
+        _ = currencies.Add(ListingCurrency(instrumentSymbol));
         _ = currencies.Add(FloorCurrency);
     }
 

@@ -339,14 +339,12 @@ public class StocksDataRequestsProcessor : BackgroundService, IStocksDataRequest
     }
 
     /// <summary>
-    /// The reply item's listing fields and the old figure fields (until T11 removes them). The old figures are as
-    /// reported, not converted (X1 is gone: the core converts, in <c>Score</c>), so <c>CurrencyRate</c> is 1;
+    /// The reply item's listing fields and the scoring settings sent for display; the score is added by the caller.
     /// <c>ReportingCurrency</c> is the effective one, the override where TMX's tag is wrong.
     /// </summary>
     private static GetStocksDataReplyItem BuildReplyItem(string exchange, ProcessedFullInstrumentReportDto dto, ProcessedReportFields fields, ScoringOptions scoring) {
-        var item = new GetStocksDataReplyItem() {
+        return new GetStocksDataReplyItem() {
             ReportingCurrency = dto.ReportingCurrencyOverride ?? fields.ReportingCurrency ?? string.Empty,
-            CurrencyRate = 1M,
             Exchange = exchange,
             CompanySymbol = dto.CompanySymbol,
             InstrumentSymbol = dto.InstrumentSymbol,
@@ -354,12 +352,6 @@ public class StocksDataRequestsProcessor : BackgroundService, IStocksDataRequest
             InstrumentName = dto.InstrumentName,
             CreatedDate = Timestamp.FromDateTimeOffset(dto.ReportCreatedDate),
             CurrentNumShares = fields.CurNumShares,
-            CurrentGoodwill = fields.CurGoodwill,
-            CurrentIntangibles = fields.CurIntangibles,
-            CurrentLongTermDebt = fields.CurLongTermDebt,
-            CurrentShortTermDebt = fields.CurShortTermDebt,
-            CurrentRetainedEarningsEstimated = fields.CurRetainedEarningsEstimated,
-            OldestRetainedEarningsEstimated = fields.OldestRetainedEarningsEstimated,
             PerSharePrice = 0M, // Filled from the quote service once every item is built; 0 without a quote
             NumAnnualProcessedCashFlowReports = dto.NumAnnualCashFlowReports,
             RoeConsistencyMinYears = scoring.RoeConsistencyMinYears,
@@ -373,59 +365,6 @@ public class StocksDataRequestsProcessor : BackgroundService, IStocksDataRequest
             LastUpdatedDate = dto.LastUpdatedDate.HasValue
                 ? Timestamp.FromDateTimeOffset(dto.LastUpdatedDate.Value) : null
         };
-
-        // Optional fields stay unset when the source data didn't have the figure (W1).
-        if (fields.CurTotalShareholdersEquity is long equity)
-            item.CurrentTotalShareholdersEquity = equity;
-        if (fields.CurDividendsPaid is long dividends)
-            item.CurrentDividendsPaid = dividends;
-        if (fields.AverageDividendsPaid is long averageDividends)
-            item.AverageDividendsPaid = averageDividends;
-        if (fields.CurAdjustedRetainedEarnings is long adjustedRetainedEarnings)
-            item.CurrentAdjustedRetainedEarnings = adjustedRetainedEarnings;
-        if (fields.OldestRetainedEarnings is long oldestRetainedEarnings)
-            item.OldestRetainedEarnings = oldestRetainedEarnings;
-        if (fields.CurBookValue is long bookValue)
-            item.CurrentBookValue = bookValue;
-        if (fields.AverageNetCashFlow is long netCashFlow)
-            item.AverageNetCashFlow = netCashFlow;
-        if (fields.AverageOwnerEarnings is long ownerEarnings)
-            item.AverageOwnerEarnings = ownerEarnings;
-        if (fields.LatestOwnerEarnings is long latestOwnerEarnings)
-            item.LatestOwnerEarnings = latestOwnerEarnings;
-        if (fields.LatestNetCashFlow is long latestNetCashFlow)
-            item.LatestNetCashFlow = latestNetCashFlow;
-        if (fields.RoeCashFlowNumerator is long roeCashFlowNumerator)
-            item.RoeCashFlowNumerator = roeCashFlowNumerator;
-        if (fields.RoeCashFlowEquity is long roeCashFlowEquity)
-            item.RoeCashFlowEquity = roeCashFlowEquity;
-        if (fields.RoeOwnerEarningsNumerator is long roeOwnerEarningsNumerator)
-            item.RoeOwnerEarningsNumerator = roeOwnerEarningsNumerator;
-        if (fields.RoeOwnerEarningsEquity is long roeOwnerEarningsEquity)
-            item.RoeOwnerEarningsEquity = roeOwnerEarningsEquity;
-        foreach (AnnualReturnOnEquity year in fields.RoeOwnerEarningsByYear ?? []) {
-            var annualRoe = new AnnualRoe { YearEnd = year.YearEnd.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) };
-            if (year.Roe is decimal roe)
-                annualRoe.Roe = roe;
-            item.RoeOwnerEarningsByYear.Add(annualRoe);
-        }
-        // V5: the financial scorecard's group, and its inputs only for a financial company
-        if (FinancialGroups.Of(dto.InstrumentSymbol, dto.Sector, dto.Industry) is FinancialGroup group && fields.Financial is FinancialInputs financial) {
-            item.FinancialGroup = group.ToString();
-            item.FinancialEquityToAssetsPct = financial.EquityToAssetsPct;
-            item.FinancialTangibleCommonEquity = financial.TangibleCommonEquity;
-            foreach (models.FinancialYear year in financial.Years) {
-                item.FinancialYears.Add(new FinancialYear {
-                    YearEnd = year.YearEnd.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
-                    NetIncome = year.NetIncome,
-                    EconomicEarnings = year.EconomicEarnings,
-                    AverageCommonEquity = year.AverageCommonEquity,
-                    Dividends = year.Dividends,
-                });
-            }
-        }
-
-        return item;
     }
 
     private async Task ProcessGetDashboardStatsRequest(GetDashboardStatsRequestInput request, CancellationToken ct) {

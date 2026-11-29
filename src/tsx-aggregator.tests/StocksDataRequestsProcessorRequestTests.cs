@@ -21,7 +21,7 @@ namespace tsx_aggregator.tests;
 
 /// <summary>
 /// The gRPC request path inside tsx-aggregator (code review R40, part 1): StocksDataRequestsProcessor turns the stored
-/// processed reports into GetStocksDataReplyItem (every field, unset optional fields, per-year ROE), skips a row whose
+/// processed reports into GetStocksDataReplyItem (the listing fields, the share count and currency), skips a row whose
 /// report does not parse without failing the request, answers the details request (found, not found, DB failure) and
 /// the dashboard stats request (counts, raw report counts, the RawCollector and QuoteService next-fetch times).
 /// Driven through the running BackgroundService with a mocked IDbmService, as the web API's requests arrive.
@@ -64,8 +64,8 @@ public sealed class StocksDataRequestsProcessorRequestTests : IAsyncLifetime {
     }
 
     /// <summary>
-    /// A processed report as the Aggregator stores it (JsonSerializer.Serialize of a CompanyReport): a mid-size
-    /// company with every figure present, dividends positive as reported, and five years of ROE (OE), most recent first.
+    /// A processed report as the Aggregator stored it before T11 (JsonSerializer.Serialize of a CompanyReport): a mid-size
+    /// company with the old figure fields, which the reply no longer reads, beside the share count.
     /// </summary>
     private static JsonObject FullReportJson() => new() {
         ["CurNumShares"] = 182_400_000,
@@ -101,20 +101,6 @@ public sealed class StocksDataRequestsProcessorRequestTests : IAsyncLifetime {
             new JsonObject { ["YearEnd"] = "2022-12-31", ["Roe"] = -0.031m },
             new JsonObject { ["YearEnd"] = "2021-12-31", ["Roe"] = 0.105m }),
     };
-
-    /// <summary>The optional figures (W1) and the ROE inputs (B11) of a report.</summary>
-    private static readonly string[] OptionalFields = [
-        "CurTotalShareholdersEquity", "CurDividendsPaid", "AverageDividendsPaid", "CurAdjustedRetainedEarnings", "OldestRetainedEarnings",
-        "CurBookValue", "AverageNetCashFlow", "AverageOwnerEarnings", "LatestOwnerEarnings", "LatestNetCashFlow",
-        "RoeCashFlowNumerator", "RoeCashFlowEquity", "RoeOwnerEarningsNumerator", "RoeOwnerEarningsEquity",
-    ];
-
-    private static JsonObject ReportJsonWithOptionalFields(JsonNode? value) {
-        JsonObject json = FullReportJson();
-        foreach (string field in OptionalFields)
-            json[field] = value?.DeepClone();
-        return json;
-    }
 
     private static ProcessedFullInstrumentReportDto Dto(string symbol, string serializedReport) => new(
         InstrumentId: 4021,
@@ -170,206 +156,52 @@ public sealed class StocksDataRequestsProcessorRequestTests : IAsyncLifetime {
     // ---- GetStocksData: the reply item mapping ----
 
     [Fact]
-    public async Task StocksRequest_FullReport_MapsEveryField() {
+    public async Task StocksRequest_WhenGivenAFullReport_MapsTheListingFieldsAndSettings() {
         GetStocksDataReplyItem item = await RequestSingleItem(FullReportJson());
 
-        item.Exchange.Should().Be(Tsx);
-        item.CompanySymbol.Should().Be("NMR");
-        item.InstrumentSymbol.Should().Be("NMR.UN");
-        item.CompanyName.Should().Be("NMR Holdings Inc.");
-        item.InstrumentName.Should().Be("NMR Holdings Trust Units");
-        item.CreatedDate.ToDateTimeOffset().Should().Be(ReportCreated);
-        item.MostRecentAnnualReportDate.ToDateTimeOffset().Should().Be(AnnualReportDate);
-        item.MostRecentQuarterlyReportDate.ToDateTimeOffset().Should().Be(QuarterlyReportDate);
-        item.LastUpdatedDate.ToDateTimeOffset().Should().Be(LastUpdated);
-        item.NumAnnualProcessedCashFlowReports.Should().Be(6);
+        Assert.Equal(Tsx, item.Exchange);
+        Assert.Equal("NMR", item.CompanySymbol);
+        Assert.Equal("NMR.UN", item.InstrumentSymbol);
+        Assert.Equal("NMR Holdings Inc.", item.CompanyName);
+        Assert.Equal("NMR Holdings Trust Units", item.InstrumentName);
+        Assert.Equal(ReportCreated, item.CreatedDate.ToDateTimeOffset());
+        Assert.Equal(AnnualReportDate, item.MostRecentAnnualReportDate.ToDateTimeOffset());
+        Assert.Equal(QuarterlyReportDate, item.MostRecentQuarterlyReportDate.ToDateTimeOffset());
+        Assert.Equal(LastUpdated, item.LastUpdatedDate.ToDateTimeOffset());
+        Assert.Equal(6, item.NumAnnualProcessedCashFlowReports);
+        Assert.Equal(182_400_000, item.CurrentNumShares);
+        Assert.Equal(string.Empty, item.ReportingCurrency); // the report has no currency tag
 
-        item.CurrentNumShares.Should().Be(182_400_000);
-        item.CurrentGoodwill.Should().Be(412_000_000);
-        item.CurrentIntangibles.Should().Be(96_300_000);
-        item.CurrentLongTermDebt.Should().Be(845_000_000);
-        item.CurrentShortTermDebt.Should().Be(120_000_000);
-        item.CurrentTotalShareholdersEquity.Should().Be(2_310_500_000);
-        item.CurrentDividendsPaid.Should().Be(61_200_000);
-        item.AverageDividendsPaid.Should().Be(40_400_000);
-        item.CurrentAdjustedRetainedEarnings.Should().Be(1_120_000_000);
-        item.OldestRetainedEarnings.Should().Be(-40_000_000);
-        item.CurrentBookValue.Should().Be(1_802_200_000);
-        item.AverageNetCashFlow.Should().Be(-12_500_000);
-        item.AverageOwnerEarnings.Should().Be(198_000_000);
-        item.LatestOwnerEarnings.Should().Be(-7_500_000);
-        item.LatestNetCashFlow.Should().Be(3_200_000);
-        item.CurrentRetainedEarningsEstimated.Should().BeTrue();
-        item.OldestRetainedEarningsEstimated.Should().BeFalse();
+        Assert.Equal(3, item.RoeConsistencyMinYears);
+        Assert.Equal(6, item.RoeConsistencyWindowYears);
+        Assert.Equal(4, item.RoeConsistencyMinUsableYears);
+        Assert.Equal(7.5m, (decimal)item.MaxPriceTargetReturnPct);
 
-        item.RoeCashFlowNumerator.Should().Be(293_500_000);
-        item.RoeCashFlowEquity.Should().Be(10_950_000_000);
-        item.RoeOwnerEarningsNumerator.Should().Be(1_188_000_000);
-        item.RoeOwnerEarningsEquity.Should().Be(10_950_000_000);
-        item.RoeOwnerEarningsByYear.Select(y => y.YearEnd).Should().Equal(
-            "2025-12-31", "2024-12-31", "2023-12-31", "2022-12-31", "2021-12-31");
-        item.RoeOwnerEarningsByYear.Select(y => y.Roe is null ? (decimal?)null : (decimal)y.Roe).Should().Equal(
-            0.142m, 0.118m, null, -0.031m, 0.105m);
-
-        item.RoeConsistencyMinYears.Should().Be(3);
-        item.RoeConsistencyWindowYears.Should().Be(6);
-        item.RoeConsistencyMinUsableYears.Should().Be(4);
-        ((decimal?)item.MaxPriceTargetReturnPct).Should().Be(7.5m);
-
-        // Filled in later by StockDataSvc from the quote service.
-        ((decimal)item.PerSharePrice).Should().Be(10m); // FakeQuoteService's price
+        // Filled in later from the quote service.
+        Assert.Equal(10m, (decimal)item.PerSharePrice); // FakeQuoteService's price
+        // Stored without the core's figures: rebuilding until the requeue (T8a)
+        Assert.Equal(ScoringState.Rebuilding, item.ScoringState);
     }
 
     [Fact]
-    public async Task StocksRequest_WhenAUsdReporterListsInCad_SendsTheOldFiguresUnconverted() {
-        // T8b: the old reply fields are no longer converted (X1 is gone; the core converts with fx_rates), until T11
-        // removes them. NMR trades in CAD; its report is in USD.
+    public async Task StocksRequest_WhenTheReportIsInUsd_SendsItsCurrency() {
         JsonObject json = FullReportJson();
         json["ReportingCurrency"] = "USD";
 
         GetStocksDataReplyItem item = await RequestSingleItem(json);
 
-        Assert.Equal(2_310_500_000, item.CurrentTotalShareholdersEquity); // rounded when read
-        Assert.Equal(845_000_000, item.CurrentLongTermDebt);
-        Assert.Equal(182_400_000, item.CurrentNumShares);
         Assert.Equal("USD", item.ReportingCurrency);
-        Assert.Equal(1m, (decimal)item.CurrencyRate);
-    }
-
-    private static JsonObject FinancialJson() {
-        JsonObject json = FullReportJson();
-        json["Financial"] = new JsonObject {
-            ["Years"] = new JsonArray(
-                new JsonObject { ["YearEnd"] = "2024-10-31", ["NetIncome"] = 100m, ["EconomicEarnings"] = null, ["AverageCommonEquity"] = null, ["Dividends"] = 30m },
-                new JsonObject { ["YearEnd"] = "2025-10-31", ["NetIncome"] = 120.5m, ["EconomicEarnings"] = 90m, ["AverageCommonEquity"] = 1_000m, ["Dividends"] = 35m }),
-            ["EquityToAssetsPct"] = 6.1m,
-            ["TangibleCommonEquity"] = 950m,
-        };
-        return json;
     }
 
     [Fact]
-    public async Task StocksRequest_Financial_SendsItsGroupAndInputs() {
-        // V5: the group from the instrument's sector and industry
-        SetupStocks(Dto("BNK", FinancialJson().ToJsonString()) with { Sector = "Finance", Industry = "Banking" });
-        GetStocksDataReplyItem item = (await RequestStocks()).StocksData.Should().ContainSingle().Subject;
-
-        item.FinancialGroup.Should().Be("Bank");
-        ((decimal)item.FinancialEquityToAssetsPct).Should().Be(6.1m);
-        ((decimal)item.FinancialTangibleCommonEquity).Should().Be(950m);
-        item.FinancialYears.Should().HaveCount(2);
-        item.FinancialYears[0].YearEnd.Should().Be("2024-10-31");
-        ((decimal)item.FinancialYears[0].NetIncome).Should().Be(100m);
-        item.FinancialYears[0].EconomicEarnings.Should().BeNull();
-        item.FinancialYears[0].AverageCommonEquity.Should().BeNull();
-        ((decimal)item.FinancialYears[1].NetIncome).Should().Be(120.5m);
-        ((decimal)item.FinancialYears[1].EconomicEarnings).Should().Be(90m);
-        ((decimal)item.FinancialYears[1].AverageCommonEquity).Should().Be(1_000m);
-        ((decimal)item.FinancialYears[1].Dividends).Should().Be(35m);
-
-        // A report stored without the core's figures: the web API shows it as rebuilding until the requeue (T8a)
-        CompanyFullDetailReport.FromReplyItem(item).ScoringState.Should().Be(ReportScoringState.Rebuilding);
-    }
-
-    [Fact]
-    public async Task StocksRequest_WhenAFinancialReportsInUsd_SendsItsInputsUnconverted() {
-        JsonObject json = FinancialJson();
-        json["ReportingCurrency"] = "USD";
-        SetupStocks(Dto("BNK", json.ToJsonString()) with { Sector = "Finance", Industry = "Insurance" });
-        GetStocksDataReplyItem item = Assert.Single((await RequestStocks()).StocksData);
-
-        Assert.Equal("Insurer", item.FinancialGroup);
-        Assert.Equal(950m, (decimal)item.FinancialTangibleCommonEquity);
-        Assert.Equal(120.5m, (decimal)item.FinancialYears[1].NetIncome);
-    }
-
-    [Fact]
-    public async Task StocksRequest_NotAFinancial_NoGroupOrInputs() {
-        SetupStocks(Dto("BNK", FinancialJson().ToJsonString()) with { Sector = "Industrials", Industry = "Railroads" });
-        GetStocksDataReplyItem item = (await RequestStocks()).StocksData.Should().ContainSingle().Subject;
-
-        item.FinancialGroup.Should().BeEmpty();
-        item.FinancialYears.Should().BeEmpty();
-        CompanyFullDetailReport.FromReplyItem(item).FinancialScorecard.Should().BeNull();
-    }
-
-    [Fact]
-    public async Task StocksRequest_WhenTheCurrencyIsOverridden_SendsTheOverrideWithTheFiguresUnconverted() {
+    public async Task StocksRequest_WhenTheCurrencyIsOverridden_SendsTheOverride() {
         // HMMC's sheets say CAD; it reports in USD (reporting_currency_overrides, read with the report)
         JsonObject json = FullReportJson();
         json["ReportingCurrency"] = "CAD";
         SetupStocks(Dto("HMMC", json.ToJsonString()) with { InstrumentSymbol = "HMMC", ReportingCurrencyOverride = "USD" });
         GetStocksDataReplyItem item = Assert.Single((await RequestStocks()).StocksData);
 
-        Assert.Equal(845_000_000, item.CurrentLongTermDebt);
         Assert.Equal("USD", item.ReportingCurrency);
-        Assert.Equal(1m, (decimal)item.CurrencyRate);
-    }
-
-    [Fact]
-    public async Task StocksRequest_CadReporter_HasRateOne() {
-        GetStocksDataReplyItem item = await RequestSingleItem(FullReportJson());
-
-        item.CurrentLongTermDebt.Should().Be(845_000_000);
-        item.ReportingCurrency.Should().BeEmpty();
-        ((decimal)item.CurrencyRate).Should().Be(1m);
-    }
-
-    [Fact]
-    public async Task StocksRequest_MissingOptionalFigures_LeavesThemUnset() {
-        // Figures the source data did not have are JSON null in the report (W1).
-        GetStocksDataReplyItem item = await RequestSingleItem(ReportJsonWithOptionalFields(null));
-
-        item.HasCurrentTotalShareholdersEquity.Should().BeFalse();
-        item.HasCurrentDividendsPaid.Should().BeFalse();
-        item.HasAverageDividendsPaid.Should().BeFalse();
-        item.HasCurrentAdjustedRetainedEarnings.Should().BeFalse();
-        item.HasOldestRetainedEarnings.Should().BeFalse();
-        item.HasCurrentBookValue.Should().BeFalse();
-        item.HasAverageNetCashFlow.Should().BeFalse();
-        item.HasAverageOwnerEarnings.Should().BeFalse();
-        item.HasLatestOwnerEarnings.Should().BeFalse();
-        item.HasLatestNetCashFlow.Should().BeFalse();
-        item.HasRoeCashFlowNumerator.Should().BeFalse();
-        item.HasRoeCashFlowEquity.Should().BeFalse();
-        item.HasRoeOwnerEarningsNumerator.Should().BeFalse();
-        item.HasRoeOwnerEarningsEquity.Should().BeFalse();
-    }
-
-    [Fact]
-    public async Task StocksRequest_ZeroOptionalFigures_AreSetToZeroNotLeftUnset() {
-        // 0 is a figure (it fails the sign-rule checks); unset is no figure (n/a). They must stay distinct on the wire.
-        GetStocksDataReplyItem item = await RequestSingleItem(ReportJsonWithOptionalFields(JsonValue.Create(0m)));
-
-        item.HasCurrentTotalShareholdersEquity.Should().BeTrue();
-        item.HasCurrentDividendsPaid.Should().BeTrue();
-        item.HasAverageDividendsPaid.Should().BeTrue();
-        item.HasCurrentAdjustedRetainedEarnings.Should().BeTrue();
-        item.HasOldestRetainedEarnings.Should().BeTrue();
-        item.HasCurrentBookValue.Should().BeTrue();
-        item.HasAverageNetCashFlow.Should().BeTrue();
-        item.HasAverageOwnerEarnings.Should().BeTrue();
-        item.HasLatestOwnerEarnings.Should().BeTrue();
-        item.HasLatestNetCashFlow.Should().BeTrue();
-        item.HasRoeCashFlowNumerator.Should().BeTrue();
-        item.HasRoeCashFlowEquity.Should().BeTrue();
-        item.HasRoeOwnerEarningsNumerator.Should().BeTrue();
-        item.HasRoeOwnerEarningsEquity.Should().BeTrue();
-        item.CurrentTotalShareholdersEquity.Should().Be(0);
-        item.RoeOwnerEarningsEquity.Should().Be(0);
-    }
-
-    [Fact]
-    public async Task StocksRequest_ReportWithoutPerYearRoe_HasNoYearsSoCheck16IsNotAvailable() {
-        // A report written before C16 has no RoeOwnerEarningsByYear.
-        JsonObject json = FullReportJson();
-        _ = json.Remove("RoeOwnerEarningsByYear");
-
-        GetStocksDataReplyItem item = await RequestSingleItem(json);
-
-        item.RoeOwnerEarningsByYear.Should().BeEmpty();
-        CompanyFullDetailReport.FromReplyItem(item).DoesPassCheck_ROE_FromOwnerEarnings_Consistent
-            .Should().Be(CheckResult.NotAvailable);
     }
 
     [Fact]
@@ -389,27 +221,16 @@ public sealed class StocksDataRequestsProcessorRequestTests : IAsyncLifetime {
     }
 
     [Fact]
-    public async Task StocksRequest_SerializedCompanyReport_IsServed() {
+    public async Task StocksRequest_WhenGivenASerializedCompanyReport_ServesItsShareCount() {
         // The real Aggregator format, not a hand-written one: guards the mapping against CompanyReport renames.
         var report = new CompanyReport("NMR", "Northern Maple Rail Corp", Tsx, curNumShares: 182_400_000);
-        report.AddAnnualCashFlowStatement(new DateOnly(2025, 12, 31), TestDataFactory.CreateRawReport(
-            ("NetIncomeFromContinuingOperations", 210_000_000m), ("ChangesInCash", 35_000_000m), ("CashDividendsPaid", 61_200_000m)));
         report.ProcessReports(new List<string>());
-        report.CurTotalShareholdersEquity = 2_310_500_000m;
-        report.CurLongTermDebt = 845_000_000m;
-        report.CurShortTermDebt = 120_000_000m;
         SetupStocks(Dto("NMR", JsonSerializer.Serialize(report)));
 
         GetStocksDataReply reply = await RequestStocks();
 
-        GetStocksDataReplyItem item = reply.StocksData.Should().ContainSingle().Subject;
-        item.CurrentNumShares.Should().Be(182_400_000);
-        item.CurrentTotalShareholdersEquity.Should().Be(2_310_500_000);
-        item.CurrentLongTermDebt.Should().Be(845_000_000);
-        item.CurrentShortTermDebt.Should().Be(120_000_000);
-        item.CurrentDividendsPaid.Should().Be(61_200_000);
-        item.AverageDividendsPaid.Should().Be(61_200_000);
-        item.AverageNetCashFlow.Should().Be(35_000_000);
+        GetStocksDataReplyItem item = Assert.Single(reply.StocksData);
+        Assert.Equal(182_400_000, item.CurrentNumShares);
     }
 
     [Fact]
@@ -417,7 +238,7 @@ public sealed class StocksDataRequestsProcessorRequestTests : IAsyncLifetime {
         JsonObject missingShareCount = FullReportJson();
         _ = missingShareCount.Remove("CurNumShares");
         JsonObject tooBig = FullReportJson();
-        tooBig["AverageOwnerEarnings"] = decimal.MaxValue;
+        tooBig["CurNumShares"] = decimal.MaxValue;
         SetupStocks(
             Dto("AAA", FullReportJson().ToJsonString()),
             Dto("BAD", "{ \"CurNumShares\": 1000, "),                                 // truncated JSON: TryParse throws
@@ -458,8 +279,7 @@ public sealed class StocksDataRequestsProcessorRequestTests : IAsyncLifetime {
         detail.ErrorMessage.Should().BeEmpty();
         detail.StockDetail.Should().NotBeNull();
         detail.StockDetail.InstrumentSymbol.Should().Be("NMR.UN");
-        detail.StockDetail.CurrentTotalShareholdersEquity.Should().Be(2_310_500_000);
-        detail.StockDetail.RoeOwnerEarningsByYear.Should().HaveCount(5);
+        detail.StockDetail.CurrentNumShares.Should().Be(182_400_000);
 
         // One mapping for both requests.
         using var listReq = new GetStocksForExchangeRequest(2, Tsx, null);

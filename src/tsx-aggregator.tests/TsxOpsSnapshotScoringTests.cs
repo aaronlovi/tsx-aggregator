@@ -246,7 +246,7 @@ public class TsxOpsSnapshotScoringTests {
         SnapshotInstrument badFigures = Instrument with { InstrumentId = 2, InstrumentSymbol = "BBB" };
         SnapshotInstrument noReport = Instrument with { InstrumentId = 3, InstrumentSymbol = "CCC" };
         var processed = new Dictionary<long, string> {
-            [1] = "{\"CurNumShares\": 1}",
+            [1] = "{\"Other\": 1}", // no share count
             [2] = Stored(AllPass()).Replace("\"HistoryYears\":5", "\"HistoryYears\":\"five\"", StringComparison.Ordinal),
         };
 

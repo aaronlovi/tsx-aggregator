@@ -153,4 +153,12 @@ public class ScoringMarketTests {
     [Fact]
     public void ReadScoringFigures_WhenTheFiguresAreNotAnObject_Throws() =>
         Assert.ThrowsAny<JsonException>(() => CompanyReport.ReadScoringFigures("{\"ScoringFigures\":5}"));
+
+    [Theory]
+    [InlineData("ABC", "CAD")]
+    [InlineData("FFH.U", "USD")]
+    [InlineData("BIP.UN", "CAD")]
+    public void ListingCurrency_WhenGivenASymbol_GivesItsTradingCurrency(string symbol, string expected) {
+        Assert.Equal(expected, ScoringMarket.ListingCurrency(symbol));
+    }
 }

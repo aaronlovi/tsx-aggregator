@@ -58,7 +58,7 @@ public static class ScoringInputAdapter {
     /// </summary>
     /// <exception cref="InvalidOperationException">The report wasn't processed.</exception>
     public static Result<CompanyFigures> BuildFigures(CompanyReport report, string instrumentSymbol, string? sector, string? industry, AggregationRules rules) {
-        CompanyInput input = Build(report, ProcessedReportFields.ListingCurrency(instrumentSymbol), FinancialGroups.Of(instrumentSymbol, sector, industry));
+        CompanyInput input = Build(report, ScoringMarket.ListingCurrency(instrumentSymbol), FinancialGroups.Of(instrumentSymbol, sector, industry));
         return CoreAggregator.Aggregate(input, rules);
     }
 
