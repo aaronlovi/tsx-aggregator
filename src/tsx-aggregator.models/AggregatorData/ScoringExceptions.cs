@@ -18,4 +18,17 @@ public static class ScoringExceptions {
 
     /// <summary>Whether <paramref name="instrumentSymbol"/>'s gains on sales bypass V5's guard.</summary>
     public static bool AreSaleGainsTrusted(string instrumentSymbol) => SaleGainsTrusted.Contains(instrumentSymbol);
+
+    /// <summary>
+    /// Instruments whose TMX share count adds another class one for one: the factor turns it into the listed class's
+    /// equivalents, so book per share and market value are the listed class's (V17).
+    /// </summary>
+    private static readonly Dictionary<string, decimal> ShareCountFactors = new(StringComparer.Ordinal) {
+        // Class A 15.66M + Class J 6.11M (unlisted, each worth 1.134 Class A) = 22.59M A-equivalents for TMX's 21.77M
+        ["CYB"] = 1.0376m,
+    };
+
+    /// <summary><paramref name="shares"/> in the listed class's equivalents: unchanged unless the instrument is listed.</summary>
+    public static long EquivalentShares(string instrumentSymbol, long shares) =>
+        ShareCountFactors.TryGetValue(instrumentSymbol, out decimal factor) ? (long)Math.Round(shares * factor) : shares;
 }

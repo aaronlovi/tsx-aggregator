@@ -12,4 +12,14 @@ public class ScoringExceptionsTests {
     public void AreSaleGainsTrusted_ForAnInstrument_IsTrueOnlyWhenListed(string instrumentSymbol, bool expected) {
         Assert.Equal(expected, ScoringExceptions.AreSaleGainsTrusted(instrumentSymbol));
     }
+
+    [Fact]
+    public void EquivalentShares_ForCymbria_CountsClassJAtItsClassAValue() {
+        Assert.Equal(22_590_224L, ScoringExceptions.EquivalentShares("CYB", 21_771_611L));
+    }
+
+    [Fact]
+    public void EquivalentShares_ForAnUnlistedInstrument_IsUnchanged() {
+        Assert.Equal(21_771_611L, ScoringExceptions.EquivalentShares("URB.A", 21_771_611L));
+    }
 }

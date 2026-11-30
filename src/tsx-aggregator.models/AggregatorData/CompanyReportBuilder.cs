@@ -11,7 +11,8 @@ public class CompanyReportBuilder {
     private readonly CompanyReport _rpt;
 
     public CompanyReportBuilder(string instrumentSymbol, string instrumentName, string exchange, long numShares, ILogger logger) {
-        _rpt = new(instrumentSymbol, instrumentName, exchange, numShares);
+        // In the listed class's equivalents where another class is counted one for one (CYB; Scoring Fixes Plan V17)
+        _rpt = new(instrumentSymbol, instrumentName, exchange, ScoringExceptions.EquivalentShares(instrumentSymbol, numShares));
         _logger = logger;
     }
 
