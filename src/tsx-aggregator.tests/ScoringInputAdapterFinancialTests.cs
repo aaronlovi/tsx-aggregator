@@ -167,13 +167,22 @@ public class ScoringInputAdapterFinancialTests {
 
     [Theory]
     [InlineData(-20, -5, 25)] // gains on a business and on property sold are not earnings
-    [InlineData(-60, -20, 0)] // over 75% of net income: not a gain on a sale (GWO, IAG, SFC)
+    [InlineData(-60, -20, 0)] // over 75% of net income: not a gain on a sale (GWO, IAG)
     [InlineData(30, 10, 0)]   // losses are not added back
     public void Build_WhenAYearHasGainsOnSales_PassesThemUnlessTooLarge(int business, int property, int expected) {
         CompanyReport report = NewReport();
         AddYear(report, Fy2024, netIncome: 100m, cash: new[] { ("GainLossOnSaleOfBusiness", (decimal)business), ("GainLossOnSaleOfPPE", (decimal)property) });
 
         Assert.Equal(expected, Assert.Single(Build(report, TsxFinancialGroup.Lender).FinancialYears).SaleGains);
+    }
+
+    [Fact]
+    public void Build_WhenTheInstrumentsSaleGainsAreTrusted_PassesThemOverTheGuard() {
+        // SFC's 2023 gain on buying ivari, 448M, is over 75% of its net income and real (ScoringExceptions, V21).
+        CompanyReport report = new("SFC", "Sagicor", "TSX", 1000);
+        AddYear(report, Fy2024, netIncome: 100m, cash: new[] { ("GainLossOnSaleOfBusiness", -84m) });
+
+        Assert.Equal(84m, Assert.Single(Build(report, TsxFinancialGroup.Insurer).FinancialYears).SaleGains);
     }
 
     [Theory]

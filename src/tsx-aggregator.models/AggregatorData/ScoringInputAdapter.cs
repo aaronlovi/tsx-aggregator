@@ -81,7 +81,8 @@ public static class ScoringInputAdapter {
 
     /// <summary>
     /// One financial year per annual year, newest first (T5a): net income to common reconciled as V5 does (null without
-    /// an income statement or when it can't be reconciled), common dividends as Abs, sale gains under V5's guard, and
+    /// an income statement or when it can't be reconciled), common dividends as Abs, sale gains under V5's guard (not for
+    /// an instrument whose gains <see cref="ScoringExceptions.AreSaleGainsTrusted"/>), and
     /// an insurer's 2022 economic earnings marked unusable (IFRS 17 reset its equity). A year whose economic earnings a
     /// V5 guard set carries them as the W-14 override (T5b; <see cref="Guard"/>).
     /// </summary>
@@ -97,7 +98,7 @@ public static class ScoringInputAdapter {
                 YearEnd: year.YearEnd,
                 NetIncomeToCommon: netIncome,
                 CommonDividends: CompanyReport.CommonDividendsOf(cash),
-                SaleGains: CompanyReport.SaleGainsOf(cash, netIncome),
+                SaleGains: CompanyReport.SaleGainsOf(cash, netIncome, guarded: !ScoringExceptions.AreSaleGainsTrusted(report.Symbol)),
                 EconomicEarningsUsable: !(group == CoreFinancialGroup.Insurer && year.YearEnd.Year == Ifrs17ResetYear),
                 HasEconomicEarningsOverride: guard.Applied,
                 EconomicEarningsOverride: guard.Value));

@@ -494,7 +494,7 @@ public class CompanyReport
     }
 
     // V5 data guards, each found in a trace on the dev copy (2026-11-23, "TSX Scoring Model Improvements" 2.5).
-    private const decimal GainsAtMostOfNetIncome = 0.75M;    // above: not a gain on a sale (GWO, IAG, SFC)
+    private const decimal GainsAtMostOfNetIncome = 0.75M;    // above: not a gain on a sale (GWO, IAG; SFC's is, ScoringExceptions)
 
     /// <summary>
     /// Net income to common (V5), reconciled by the shared core's rule (<see cref="NetIncomeToCommon.Reconcile"/>: EPS x
@@ -512,13 +512,14 @@ public class CompanyReport
     }
 
     /// <summary>
-    /// Gains on businesses and property sold (negative in the cash-flow statement), which are not earnings; 0 when they
-    /// are over 75% of the year's net income, which is not a gain on a sale (GWO, IAG, SFC).
+    /// Gains on businesses and property sold (negative in the cash-flow statement), which are not earnings. When
+    /// <paramref name="guarded"/>, 0 when they are over 75% of the year's net income, which is not a gain on a sale (GWO,
+    /// IAG); not guarded for an instrument listed in <see cref="ScoringExceptions"/> (SFC).
     /// </summary>
-    internal static decimal SaleGainsOf(RawReportDataMap cash, decimal? netIncome)
+    internal static decimal SaleGainsOf(RawReportDataMap cash, decimal? netIncome, bool guarded)
     {
         decimal gains = -Math.Min(0, cash["GainLossOnSaleOfBusiness"] ?? 0) - Math.Min(0, cash["GainLossOnSaleOfPPE"] ?? 0);
-        return gains > GainsAtMostOfNetIncome * Math.Abs(netIncome ?? 0) ? 0 : gains;
+        return guarded && gains > GainsAtMostOfNetIncome * Math.Abs(netIncome ?? 0) ? 0 : gains;
     }
 
     /// <summary>Common dividends paid, as Abs: CommonStockDividendPaid, else all cash dividends; 0 when neither.</summary>
