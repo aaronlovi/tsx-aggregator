@@ -301,8 +301,12 @@ public class CompanyReport
             CurLongTermDebt = longTermDebt;
         else if (latestAnnual is (DateOnly annualDate, var annualBalanceSheet) && annualBalanceSheet.FirstPresent(LongTermDebtKeys) is decimal annualLongTermDebt)
         {
-            CurLongTermDebt = annualLongTermDebt;
+            // Debt moved to current since the annual sheet would otherwise be counted twice (Scoring Fixes Plan V19).
+            decimal movedToCurrent = DebtMovedToCurrent(mostRecentBalanceSheet, annualBalanceSheet);
+            CurLongTermDebt = Math.Max(0m, annualLongTermDebt - movedToCurrent);
             warnings.Add($"Most recent figures: current LongTermDebt from the annual balance sheet of {annualDate}");
+            if (movedToCurrent > 0m)
+                warnings.Add($"Most recent figures: current LongTermDebt less {movedToCurrent} that moved to current debt since {annualDate}");
         }
         else
             warnings.Add("Most recent figures: missing property current LongTermDebt");
@@ -321,6 +325,15 @@ public class CompanyReport
         else
             warnings.Add("Most recent figures: missing property current RetainedEarnings");
     }
+
+    /// <summary>
+    /// The rise in debt due within a year from the annual sheet to the latest one (V19: TMX moves maturing long-term debt
+    /// to current); 0 when the latest sheet has no current debt figure or it fell. A missing annual figure counts as 0.
+    /// </summary>
+    private static decimal DebtMovedToCurrent(RawReportDataMap latestBalanceSheet, RawReportDataMap annualBalanceSheet) =>
+        latestBalanceSheet.FirstPresent(ShortTermDebtKeys) is decimal latestCurrent
+            ? Math.Max(0m, latestCurrent - (annualBalanceSheet.FirstPresent(ShortTermDebtKeys) ?? 0m))
+            : 0m;
 
     /// <summary>
     /// TMX's interim balance sheets sometimes lump minority interests into StockholdersEquity (Scoring Fixes Plan V14,
