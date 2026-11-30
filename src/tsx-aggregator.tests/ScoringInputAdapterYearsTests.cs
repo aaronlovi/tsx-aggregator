@@ -35,6 +35,29 @@ public class ScoringInputAdapterYearsTests {
         return ends;
     }
 
+    [Theory]
+    [InlineData(120, 120)] // cash received for a business sold (core v1.3.0, Q-32: out of net cash flow)
+    [InlineData(-50, 0)]   // negative: cash disposed with it or a mis-tagged acquisition, not proceeds (CCA 2022)
+    public void Years_WhenACashFlowReportsASaleOfBusiness_PassesTheProceedsNeverNegative(int saleOfBusiness, int expected) {
+        CompanyReport report = NewReport();
+        report.AddAnnualBalanceSheet(Fy2024, CreateRawReport(("StockholdersEquity", 1000m)));
+        report.AddAnnualCashFlowStatement(Fy2024, CreateRawReport(
+            ("NetIncomeFromContinuingOperations", 80m), ("OperatingCashFlow", 100m), ("ChangesInCash", 5m), ("SaleOfBusiness", (decimal)saleOfBusiness)));
+        report.AddAnnualIncomeStatement(Fy2024, CreateRawReport(("NetIncomeContinuousOperations", 80m)));
+        Process(report);
+
+        Assert.Equal(expected, Assert.Single(ScoringInputAdapter.Years(report)).BusinessSaleProceeds);
+    }
+
+    [Fact]
+    public void Years_WhenNoSaleOfBusinessIsReported_PassesNoProceeds() {
+        CompanyReport report = NewReport();
+        AddAnnualSet(report, Fy2024);
+        Process(report);
+
+        Assert.Equal(0m, Assert.Single(ScoringInputAdapter.Years(report)).BusinessSaleProceeds);
+    }
+
     [Fact]
     public void Years_WhenThreeFullYears_ReturnsThemNewestFirst() {
         CompanyReport report = NewReport();

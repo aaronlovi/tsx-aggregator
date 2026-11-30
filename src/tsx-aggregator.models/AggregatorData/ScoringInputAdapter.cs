@@ -162,7 +162,8 @@ public static class ScoringInputAdapter {
     /// <summary>
     /// Every annual year, newest first (T4a). A year counts for net cash flow when it has a cash change or operating
     /// figures (V9), and then a missing cash change is 0; it counts for owner earnings when it has operating cash flow
-    /// or net income (V8). Dividends are passed as Abs (LLD 4.2). Capex per <see cref="ScoringCapex"/> (T4b).
+    /// or net income (V8). Dividends are passed as Abs (LLD 4.2). Capex per <see cref="ScoringCapex"/> (T4b). Business
+    /// sale proceeds per <see cref="BusinessSaleProceedsOf"/>.
     /// </summary>
     /// <exception cref="InvalidOperationException">The report wasn't processed.</exception>
     public static IReadOnlyList<AnnualYear> Years(CompanyReport report) {
@@ -170,10 +171,17 @@ public static class ScoringInputAdapter {
         Dictionary<DateOnly, CapexInput> capex = ScoringCapex.ForYears(report.AnnualRawCashFlowReports, report.AnnualCashFlowItems);
         List<AnnualYear> years = new(report.AnnualCashFlowItems.Count);
         foreach ((DateOnly yearEnd, CashFlowItem item) in report.AnnualCashFlowItems)
-            years.Add(ToAnnualYear(yearEnd, item, capex[yearEnd]));
+            years.Add(ToAnnualYear(yearEnd, item, capex[yearEnd]) with { BusinessSaleProceeds = BusinessSaleProceedsOf(report.AnnualRawCashFlowReports[yearEnd]) });
         years.Reverse();
         return years;
     }
+
+    /// <summary>
+    /// Cash received for businesses sold in the year, which the core keeps out of net cash flow (v1.3.0, Q-32): TMX's
+    /// SaleOfBusiness, never negative. A negative figure (36 of 470 annual values on the 2026-11-29 copy, CCA 2022
+    /// −1,430M) is cash disposed with the business or a mis-tagged acquisition, not proceeds; 0 when not reported.
+    /// </summary>
+    private static decimal BusinessSaleProceedsOf(RawReportDataMap cashFlow) => Math.Max(0m, cashFlow["SaleOfBusiness"] ?? 0m);
 
     /// <summary>The latest period end of any report kept after V12b (W-5, W-8); null when there is none.</summary>
     /// <exception cref="InvalidOperationException">The report wasn't processed.</exception>
