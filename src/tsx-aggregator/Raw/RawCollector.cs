@@ -29,6 +29,7 @@ internal partial class RawCollector : BackgroundService, INamedService, IPausabl
     private readonly RawCollectorFsm _stateFsm;
     private readonly Channel<RawCollectorInputBase> _inputChannel;
     private readonly HttpClient _httpClient;
+    private DateTime _directoryLoadedUtc; // the last directory fetch that passed the retention guard; service start until one does
 
     public RawCollector(IServiceProvider svp) {
         _reqId = 0;
@@ -41,6 +42,7 @@ internal partial class RawCollector : BackgroundService, INamedService, IPausabl
 
         IHttpClientFactory httpClientFactory = svp.GetRequiredService<IHttpClientFactory>();
         _httpClient = CreateFetchDirectoryHttpClient(httpClientFactory);
+        _directoryLoadedUtc = DateTime.UtcNow; // the registry was loaded from the database at start-up
 
         _logger.LogInformation("RawCollector - Created");
     }

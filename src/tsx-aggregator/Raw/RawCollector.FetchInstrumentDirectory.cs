@@ -25,13 +25,25 @@ internal partial class RawCollector : BackgroundService {
     // a partially-failed fetch (e.g., DNS blip mid-run) wiping the entire registry.
     private const double MinDirectoryRetentionRatio = 0.5;
 
+    /// <summary>How long the directory may go without loading before a failed fetch is an error, not a warning.</summary>
+    internal static readonly TimeSpan DirectoryStaleAfter = TimeSpan.FromDays(1);
+
+    /// <summary>
+    /// A failed directory fetch is retried an hour later and the registry keeps its instruments, so it is a warning;
+    /// it is an error once the directory has not loaded for <see cref="DirectoryStaleAfter"/> (Next Steps 3.9).
+    /// </summary>
+    internal static LogLevel DirectoryFailureLevel(DateTime lastLoadedUtc, DateTime nowUtc) =>
+        nowUtc - lastLoadedUtc >= DirectoryStaleAfter ? LogLevel.Error : LogLevel.Warning;
+
     private async Task ProcessFetchDirectory(CancellationToken ct) {
         _logger.LogInformation("ProcessFetchDirectory begin");
 
         // Map from company symbol --> instrument symbol --> InstrumentDto
         Dictionary<string, InstrumentDtoByInstrumentNameMap>? directory = await FetchInstrumentDirectory(ct);
         if (directory is null) {
-            _logger.LogError("ProcessFetchDirectory - aborting: directory fetch failed, skipping registry diff to avoid mass obsoletion");
+            _logger.Log(DirectoryFailureLevel(_directoryLoadedUtc, DateTime.UtcNow),
+                "ProcessFetchDirectory - aborting: directory fetch failed, skipping registry diff to avoid mass obsoletion. Last loaded {LastLoadedUtc:u}",
+                _directoryLoadedUtc);
             return;
         }
 
@@ -42,11 +54,12 @@ internal partial class RawCollector : BackgroundService {
         int currentInstrumentCount = _registry.NumInstruments;
         if (currentInstrumentCount > 0
             && fetchedInstrumentCount < currentInstrumentCount * MinDirectoryRetentionRatio) {
-            _logger.LogError(
-                "ProcessFetchDirectory - aborting: fetched {Fetched} instruments vs {Current} currently registered (< {Ratio:P0}); refusing to obsolete",
-                fetchedInstrumentCount, currentInstrumentCount, MinDirectoryRetentionRatio);
+            _logger.Log(DirectoryFailureLevel(_directoryLoadedUtc, DateTime.UtcNow),
+                "ProcessFetchDirectory - aborting: fetched {Fetched} instruments vs {Current} currently registered (< {Ratio:P0}); refusing to obsolete. Last loaded {LastLoadedUtc:u}",
+                fetchedInstrumentCount, currentInstrumentCount, MinDirectoryRetentionRatio, _directoryLoadedUtc);
             return;
         }
+        _directoryLoadedUtc = DateTime.UtcNow;
 
         UpdateRegistryResults? instrumentUpdateResults = await UpdateRegistry(directory, ct);
         if (instrumentUpdateResults is null) {
@@ -163,7 +176,7 @@ internal partial class RawCollector : BackgroundService {
                     // Skipping the letter would hand back a directory that looks complete but is
                     // missing a whole slice of the alphabet, and the caller would obsolete every
                     // instrument in it. Fail the entire fetch instead.
-                    _logger.LogError("FetchInstrumentDirectory - letter:{Letter}, HTTP request failed with status code: {StatusCode}. Abandoning fetch",
+                    _logger.LogWarning("FetchInstrumentDirectory - letter:{Letter}, HTTP request failed with status code: {StatusCode}. Abandoning fetch",
                         curLetter, response.StatusCode);
                     return null;
                 }
@@ -173,7 +186,7 @@ internal partial class RawCollector : BackgroundService {
                 JsonElement root = doc.RootElement;
                 JsonElement curLetterDirectory = GetDirectoryForLetter(root, curLetter);
                 if (curLetterDirectory.ValueKind == JsonValueKind.Undefined) {
-                    _logger.LogError("FetchInstrumentDirectory - letter:{Letter}, no usable directory in response. Abandoning fetch", curLetter);
+                    _logger.LogWarning("FetchInstrumentDirectory - letter:{Letter}, no usable directory in response. Abandoning fetch", curLetter);
                     return null;
                 }
 
@@ -219,7 +232,7 @@ internal partial class RawCollector : BackgroundService {
                 }
             }
         } catch (Exception ex) {
-            _logger.LogError(ex, "FetchInstrumentDirectory error");
+            _logger.LogWarning(ex, "FetchInstrumentDirectory error");
             return null;
         }
 
