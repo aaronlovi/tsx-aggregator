@@ -217,7 +217,8 @@ public sealed class QuoteServiceCycleTests : IAsyncLifetime {
         await service.QuoteServiceReady.Task.WaitAsync(Deadline);
 
         (await Prices(service, "ABC")).Should().Equal(new Dictionary<string, decimal> { ["ABC"] = 1m });
-        _logger.Errors.Should().ContainSingle().Which.Should().BeOfType<TaskCanceledException>();
+        _logger.Errors.Should().BeEmpty(); // one failure the retry fixed is a warning (Next Steps 3.9)
+        _logger.Failures.Should().ContainSingle().Which.Exception.Should().BeOfType<TaskCanceledException>();
         _sheets.Verify(s => s.ClearColumns(), Times.Never()); // the retry is of the read; the fetch is still not due
     }
 
@@ -251,13 +252,41 @@ public sealed class QuoteServiceCycleTests : IAsyncLifetime {
         _logger.Errors.Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task ProcessFetchDone_WhenTheCycleKeepsFailing_WarnsTwiceThenLogsErrors() {
+        // Next Steps 3.9: a failure the retry may fix is a warning; it becomes an error when it persists.
+        _ = _sheets.Setup(s => s.ClearColumns()).Throws(new InvalidOperationException("quota"));
+        _ = await Start();
+
+        await Eventually(() => _logger.Failures.Count() >= 4); // back-off 200, 400, 800 ms
+
+        LogLevel[] levels = _logger.Failures.Take(4).Select(f => f.Level).ToArray();
+        Assert.Equal([LogLevel.Warning, LogLevel.Warning, LogLevel.Error, LogLevel.Error], levels);
+    }
+
+    [Theory]
+    [InlineData(1, LogLevel.Warning)]
+    [InlineData(2, LogLevel.Warning)]
+    [InlineData(3, LogLevel.Error)]
+    [InlineData(10, LogLevel.Error)]
+    public void FetchFailureLevel_WhenFailingSoManyTimesInARow_IsWarningUntilTheThird(int consecutiveFailures, LogLevel expected) =>
+        Assert.Equal(expected, QuoteService.FetchFailureLevel(consecutiveFailures));
+
+    /// <summary>One recorded log line.</summary>
+    /// <param name="Level">The line's level.</param>
+    /// <param name="Message">The formatted message.</param>
+    /// <param name="Exception">The exception logged with it; null when none was.</param>
+    private sealed record LogEntry(LogLevel Level, string Message, Exception? Exception);
+
     private sealed class RecordingLogger : ILogger<QuoteService> {
-        private readonly ConcurrentQueue<(LogLevel Level, string Message, Exception? Exception)> _entries = new();
+        private readonly ConcurrentQueue<LogEntry> _entries = new();
         public IEnumerable<string> Messages => _entries.Select(e => e.Message);
         public IEnumerable<Exception?> Errors => _entries.Where(e => e.Level >= LogLevel.Error).Select(e => e.Exception);
+        /// <summary>The fetch-cycle failure lines, oldest first.</summary>
+        public IEnumerable<LogEntry> Failures => _entries.Where(e => e.Message.Contains("fetch cycle failed"));
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
         public bool IsEnabled(LogLevel logLevel) => true;
         public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
-            _entries.Enqueue((logLevel, formatter(state, exception), exception));
+            _entries.Enqueue(new LogEntry(logLevel, formatter(state, exception), exception));
     }
 }

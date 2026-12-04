@@ -220,7 +220,8 @@ public class QuoteService : BackgroundService, IQuoteService {
 
         if (done.Failure is Exception ex) {
             TimeSpan retryIn = RecordFailure(DateTime.UtcNow);
-            _logger.LogError(ex, "ProcessQuoteServiceTimeoutInput - general fault, retrying in {RetryIn}", retryIn);
+            _logger.Log(FetchFailureLevel(_consecutiveFailures), ex,
+                "QuoteService - fetch cycle failed ({Failures} in a row), retrying in {RetryIn}", _consecutiveFailures, retryIn);
         } else if (!done.Cancelled) {
             if (done.NewPrices is not null && done.ReadUtc is DateTime readUtc)
                 MergeIntoCache(done.NewPrices, readUtc);
@@ -357,6 +358,16 @@ public class QuoteService : BackgroundService, IQuoteService {
             return retryAtUtc;
         return nextFetchQuotesTimeUtc < retryAtUtc ? nextFetchQuotesTimeUtc : retryAtUtc;
     }
+
+    /// <summary>The failed fetch cycle, counted in a row, from which a failure is logged as an error.</summary>
+    internal const int FetchFailuresBeforeError = 3;
+
+    /// <summary>
+    /// A failed fetch cycle is a warning while the retry may still fix it (a Google timeout now and then), and an error
+    /// once it has failed <see cref="FetchFailuresBeforeError"/> times in a row (Next Steps 3.9).
+    /// </summary>
+    internal static LogLevel FetchFailureLevel(int consecutiveFailures) =>
+        consecutiveFailures >= FetchFailuresBeforeError ? LogLevel.Error : LogLevel.Warning;
 
     /// <summary>Back-off after <paramref name="failures"/> failed cycles in a row: doubling, at most two hours.</summary>
     internal static TimeSpan RetryDelay(TimeSpan first, int failures) {
