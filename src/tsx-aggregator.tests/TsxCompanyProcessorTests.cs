@@ -42,13 +42,18 @@ public sealed class TsxCompanyProcessorTests : IAsyncLifetime {
         _stop.Dispose();
     }
 
-    private async Task<TsxCompanyProcessor> Start(ILogger<TsxCompanyProcessor>? logger = null) {
+    /// <summary>When the test instrument was last scraped: by default it used to scrape, so a failure is an error.</summary>
+    private static readonly DateTimeOffset UsedToScrape = new(2026, 12, 1, 0, 0, 0, TimeSpan.Zero);
+
+    private async Task<TsxCompanyProcessor> Start(ILogger<TsxCompanyProcessor>? logger = null, bool neverScraped = false) {
         var services = new ServiceCollection();
         _ = services.AddSingleton(logger ?? NullLogger<TsxCompanyProcessor>.Instance);
         _ = services.AddSingleton<ILogger<TsxCompanyProcessorFsm>>(NullLogger<TsxCompanyProcessorFsm>.Instance);
         // An installed browser path, so Create does not download one; no browser is launched in these tests.
         _ = services.AddSingleton(Options.Create(new ScraperOptions { BrowserExecutablePath = "/usr/bin/true" }));
-        var instrument = new InstrumentDto(1, "TSX", "ABC", "ABC Inc.", "ABC", "ABC Common", DateTimeOffset.UtcNow, null);
+        var instrument = new InstrumentDto(1, "TSX", "ABC", "ABC Inc.", "ABC", "ABC Common", DateTimeOffset.UtcNow, null) {
+            LastScrapedDate = neverScraped ? null : UsedToScrape,
+        };
         _processor = await TsxCompanyProcessor.Create(instrument, services.BuildServiceProvider(), _stop.Token);
         await _processor.StartAsync(_stop.Token);
         return _processor;
@@ -181,5 +186,22 @@ public sealed class TsxCompanyProcessorTests : IAsyncLifetime {
         result.Success.Should().BeFalse();
         logger.Entries.Where(e => e.Level >= LogLevel.Warning).Should().ContainSingle()
             .Which.Level.Should().Be(expected);
+    }
+
+    [Fact]
+    public async Task GetRawFinancials_WhenEveryTryFailsForAnInstrumentNeverScraped_IsOneWarning() {
+        // Next Steps 3.9: funds and bullion receipts with no financials (IGBT.UN, MNT, ...) fail every pass; that needs
+        // nobody to act. The error stays for an instrument that used to scrape (PageLoadFailingEveryTry_IsOneError).
+        var logger = new RecordingLogger();
+        TsxCompanyProcessor processor = await Start(logger, neverScraped: true);
+        processor.RetryDelay = TimeSpan.Zero;
+        processor.ScrapeAttempt = _ => Task.FromResult<string?>("Timed out");
+
+        Result<TsxCompanyData> result = await processor.GetRawFinancials().WaitAsync(Deadline);
+
+        Assert.False(result.Success);
+        Assert.Empty(logger.At(LogLevel.Error));
+        var final = Assert.Single(logger.At(LogLevel.Warning), e => e.Message.Contains("failed after"));
+        Assert.Contains("never scraped", final.Message);
     }
 }

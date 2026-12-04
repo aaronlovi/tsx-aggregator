@@ -63,6 +63,19 @@ internal class Registry {
         }
     }
 
+    /// <summary>
+    /// Records a successful scrape of the instrument at <paramref name="scrapedAt"/>, so a later failure counts as one
+    /// of an instrument that used to scrape. Does nothing when the instrument is not registered.
+    /// </summary>
+    public void MarkScraped(InstrumentKey key, DateTimeOffset scrapedAt) {
+        lock (_instruments) {
+            int index = IndexOf(key);
+            if (index < 0)
+                return;
+            _instruments[index] = _instruments[index] with { LastScrapedDate = scrapedAt };
+        }
+    }
+
     public void RemoveInstrument(InstrumentDto obsoletedInstrument) {
         lock (_instruments) {
             int index = _instruments.BinarySearch(obsoletedInstrument, InstrumentKey.ComparerBySymbols);
@@ -128,10 +141,15 @@ internal class Registry {
     // May return undefined if the instrument is not found
     public InstrumentDto? GetInstrument(InstrumentKey k) {
         lock (_instruments) {
-            var dummy = new InstrumentDto(0, k.Exchange, k.CompanySymbol, string.Empty, k.InstrumentSymbol, string.Empty, DateTimeOffset.UtcNow, null);
-            int index = _instruments.BinarySearch(dummy, InstrumentKey.ComparerBySymbols);
+            int index = IndexOf(k);
             return index >= 0 ? _instruments[index] : null;
         }
+    }
+
+    /// <summary>The instrument's index in the sorted list, or a negative number when it is not there. Call under the lock.</summary>
+    private int IndexOf(InstrumentKey k) {
+        var dummy = new InstrumentDto(0, k.Exchange, k.CompanySymbol, string.Empty, k.InstrumentSymbol, string.Empty, DateTimeOffset.UtcNow, null);
+        return _instruments.BinarySearch(dummy, InstrumentKey.ComparerBySymbols);
     }
 
     public IReadOnlyCollection<InstrumentDto> GetInstruments() {

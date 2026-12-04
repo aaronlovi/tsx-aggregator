@@ -62,8 +62,10 @@ internal partial class RawCollector : BackgroundService {
             _logger.LogInformation("ProcessFetchInstrumentData - Updated instrument reports success");
             // Stamp last-scraped time even when the delta was empty, so the UI
             // reflects "we checked recently" rather than "data hasn't changed".
-            Result stampRes = await _dbm.UpdateInstrumentScrapeResult(instrumentDto.InstrumentId, DateTimeOffset.UtcNow,
+            DateTimeOffset scrapedAt = DateTimeOffset.UtcNow;
+            Result stampRes = await _dbm.UpdateInstrumentScrapeResult(instrumentDto.InstrumentId, scrapedAt,
                 newRawCompanyData.Sector, newRawCompanyData.Industry, ct);
+            _registry.MarkScraped(insrumentKey, scrapedAt); // the data is saved, whether or not the stamp is
             if (!stampRes.Success)
                 _logger.LogWarning("ProcessFetchInstrumentData - Failed to stamp last_scraped_date: {Error}", stampRes.ErrMsg);
         }

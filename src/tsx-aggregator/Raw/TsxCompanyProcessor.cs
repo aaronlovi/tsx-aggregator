@@ -127,12 +127,15 @@ internal sealed class TsxCompanyProcessor : BackgroundService, IDisposable {
 
         // A failed try is expected now and then and is only a warning; the company getting no data is the error.
         // TMX having no annual reports for an instrument (funds, new listings) is not an error either: nothing is wrong.
+        // Nor is an instrument that has never scraped (funds and bullion receipts with no financials, Next Steps 3.9):
+        // the error is for one that used to scrape and now does not.
         if (!result.Success && !_externalCancellationToken.IsCancellationRequested) {
-            LogLevel level = result.ErrMsg.EndsWith(TsxCompanyProcessorFsm.NoAnnualReportsError, StringComparison.Ordinal)
+            bool neverScraped = _instrumentDto.LastScrapedDate is null;
+            LogLevel level = neverScraped || result.ErrMsg.EndsWith(TsxCompanyProcessorFsm.NoAnnualReportsError, StringComparison.Ordinal)
                 ? LogLevel.Warning
                 : LogLevel.Error;
-            _logger.Log(level, "GetRawFinancials failed after {Attempts} attempts for instrument {Instrument}: {Error}",
-                attempt, _instrumentDto, result.ErrMsg);
+            _logger.Log(level, "GetRawFinancials failed after {Attempts} attempts for instrument {Instrument} ({ScrapeHistory}): {Error}",
+                attempt, _instrumentDto, neverScraped ? "never scraped" : $"last scraped {_instrumentDto.LastScrapedDate:u}", result.ErrMsg);
         }
 
         return result;

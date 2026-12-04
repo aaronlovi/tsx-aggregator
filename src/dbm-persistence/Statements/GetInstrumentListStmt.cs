@@ -7,7 +7,7 @@ using tsx_aggregator.shared;
 namespace dbm_persistence;
 
 internal sealed class GetInstrumentListStmt : QueryDbStmtBase {
-    private const string sql = "SELECT instrument_id, exchange, company_symbol, company_name, instrument_symbol, instrument_name, created_date, obsoleted_date"
+    private const string sql = "SELECT instrument_id, exchange, company_symbol, company_name, instrument_symbol, instrument_name, created_date, obsoleted_date, last_scraped_date"
         + " FROM instruments"
         + " WHERE obsoleted_date IS null";
 
@@ -21,6 +21,7 @@ internal sealed class GetInstrumentListStmt : QueryDbStmtBase {
     private static int _instrumentSymbolIndex = -1;
     private static int _instrumentNameIndex = -1;
     private static int _createdDateIndex = -1;
+    private static int _lastScrapedDateIndex = -1;
 
     public GetInstrumentListStmt() : base(sql, nameof(GetInstrumentListStmt)) => _instrumentDtoList = [];
 
@@ -43,6 +44,7 @@ internal sealed class GetInstrumentListStmt : QueryDbStmtBase {
         _instrumentSymbolIndex = reader.GetOrdinal("instrument_symbol");
         _instrumentNameIndex = reader.GetOrdinal("instrument_name");
         _createdDateIndex = reader.GetOrdinal("created_date");
+        _lastScrapedDateIndex = reader.GetOrdinal("last_scraped_date");
     }
 
     protected override bool ProcessCurrentRow(NpgsqlDataReader reader) {
@@ -54,7 +56,9 @@ internal sealed class GetInstrumentListStmt : QueryDbStmtBase {
             reader.GetString(_instrumentSymbolIndex),
             reader.GetString(_instrumentNameIndex),
             reader.GetDateTime(_createdDateIndex).EnsureUtc(),
-            null);
+            null) {
+            LastScrapedDate = reader.IsDBNull(_lastScrapedDateIndex) ? null : reader.GetDateTime(_lastScrapedDateIndex).EnsureUtc(),
+        };
         _instrumentDtoList.Add(instrumentDto);
         return true;
     }

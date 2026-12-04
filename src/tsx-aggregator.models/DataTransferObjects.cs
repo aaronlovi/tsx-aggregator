@@ -102,6 +102,8 @@ public record InstrumentDto : InstrumentKey {
     public string InstrumentName { get; init; }
     public DateTimeOffset CreatedDate { get; init; }
     public DateTimeOffset? ObsoletedDate { get; init; }
+    /// <summary>When the instrument was last scraped successfully; null when it never has been (funds and receipts TMX has no financials for).</summary>
+    public DateTimeOffset? LastScrapedDate { get; init; }
 
     public bool IsTsxPreferredShares {
         get {

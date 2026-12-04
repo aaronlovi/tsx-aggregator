@@ -42,6 +42,21 @@ public sealed class InstrumentScrapeResultSqlTests(PostgresTestDatabase db) : IC
     }
 
     [PostgresFact]
+    public async Task GetInstrumentList_WhenOneInstrumentWasScraped_CarriesItsLastScrapedDate() {
+        // Next Steps 3.9: the registry tells an instrument never scraped from one that used to scrape.
+        await SqlTestRows.ClearAll(db);
+        await SqlTestRows.AddInstrument(db, 1, "RY");
+        await SqlTestRows.AddInstrument(db, 2, "TD");
+        _ = await db.Dbm.UpdateInstrumentScrapeResult(1, Scraped, null, null, CancellationToken.None);
+
+        (Result res, IReadOnlyList<tsx_aggregator.models.InstrumentDto> instruments) = await db.Dbm.GetInstrumentList(CancellationToken.None);
+
+        Assert.True(res.Success, res.ErrMsg);
+        Assert.Equal(Scraped, instruments.Single(i => i.InstrumentId == 1).LastScrapedDate);
+        Assert.Null(instruments.Single(i => i.InstrumentId == 2).LastScrapedDate);
+    }
+
+    [PostgresFact]
     public async Task ScrapeWithoutAClassification_KeepsTheStoredOne() {
         await SqlTestRows.ClearAll(db);
         await SqlTestRows.AddInstrument(db, 1, "RY");
