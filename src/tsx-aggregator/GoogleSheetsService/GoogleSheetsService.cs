@@ -166,9 +166,12 @@ public class GoogleSheetsService : IGoogleSheetsService {
 
         int rowIndex = 0; // Start from the first row
         string? rowSymbol = null;
+        int overridesTried = 0; // rows whose price is N/A, so an override was fetched
+        int overridesFailed = 0; // of those, rows that got no override price
 
         // Iterate through each row in the response
         foreach (var row in response.Values) {
+            bool rowTried = false;
             try {
                 ++rowIndex;
 
@@ -191,13 +194,17 @@ public class GoogleSheetsService : IGoogleSheetsService {
 
                 _logger.LogInformation("FetchQuoteOverrides - Price is N/A for {InstrumentSymbol}. Fetching from Yahoo finance.",
                     instrumentSymbol);
+                ++overridesTried;
+                rowTried = true;
 
                 // Special instrument symbol processing for Yahoo quotes
                 instrumentSymbol = instrumentSymbol.Replace(".", "-");
 
                 string webAppUrl = $"{WebMacroUrl}?ticker={instrumentSymbol}.TO";
-                if (await FetchOverridePriceAsync(_httpClient, webAppUrl, instrumentSymbol, OverridePriceTimeout, _logger, ct) is not string price)
+                if (await FetchOverridePriceAsync(_httpClient, webAppUrl, instrumentSymbol, OverridePriceTimeout, _logger, ct) is not string price) {
+                    ++overridesFailed;
                     continue;
+                }
 
                 // Prepare the ValueRange object with the override price
                 var valueRange = new ValueRange {
@@ -211,11 +218,29 @@ public class GoogleSheetsService : IGoogleSheetsService {
                 var updateRequest = _sheetService.Spreadsheets.Values.Update(valueRange, _googleCredentials.SpreadsheetId, updateRange);
                 updateRequest.ValueInputOption = SpreadsheetsResource.ValuesResource.UpdateRequest.ValueInputOptionEnum.RAW;
                 _ = await updateRequest.ExecuteAsync(ct);
+            } catch (OperationCanceledException) when (ct.IsCancellationRequested) {
+                throw; // shutting down: not a failure of this row, and the remaining rows would each log one
             } catch (Exception ex) {
-                _logger.LogError(ex, "FetchQuoteOverrides - Error processing row {RowIndex} ({InstrumentSymbol})", rowIndex, rowSymbol);
+                if (rowTried)
+                    ++overridesFailed;
+                _logger.LogWarning(ex, "FetchQuoteOverrides - Error processing row {RowIndex} ({InstrumentSymbol})", rowIndex, rowSymbol);
             }
         }
+
+        LogLevel summaryLevel = TooManyOverridesFailed(overridesTried, overridesFailed) ? LogLevel.Error : LogLevel.Information;
+        _logger.Log(summaryLevel, "FetchQuoteOverrides - {Failed} of {Tried} override prices failed", overridesFailed, overridesTried);
     }
+
+    /// <summary>The fewest override prices tried in one fetch for their failure share to count.</summary>
+    internal const int MinOverridesForError = 10;
+
+    /// <summary>
+    /// Yahoo has no price for some instruments (about 14% of those tried on a normal fetch), and each is a warning. When
+    /// at least <see cref="MinOverridesForError"/> were tried and more than half failed, something is wrong beyond one
+    /// instrument (the web app or Yahoo), and that is an error (Next Steps 3.9).
+    /// </summary>
+    internal static bool TooManyOverridesFailed(int tried, int failed) =>
+        tried >= MinOverridesForError && failed * 2 > tried;
 
     /// <summary>How long one Yahoo price request through the web app may take.</summary>
     internal static readonly TimeSpan OverridePriceTimeout = TimeSpan.FromSeconds(15);
