@@ -482,7 +482,7 @@
             @for (check of scorecard.checks; track check.number) {
               <tr>
                 <td class="financial-scorecard__number">{{ check.number }}</td>
-                <td class="financial-scorecard__check">{{ check.name }}</td>
+                <td class="financial-scorecard__check"><span class="has-tooltip" [matTooltip]="financialTooltip(check, scorecard.group)">{{ check.name }}</span></td>
                 <td class="financial-scorecard__threshold">{{ financialThreshold(check) }}</td>
                 <td class="financial-scorecard__figure">{{ financialValue(check) }}</td>
                 <td class="financial-scorecard__result data-table__data--score" [ngClass]="checkClass(check.result)">{{ checkLabel(check.result) }}</td>

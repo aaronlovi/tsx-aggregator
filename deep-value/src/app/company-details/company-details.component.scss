@@ -205,6 +205,13 @@ div.table-container {
   text-align: left;
 }
 
+/* A check name with an explanation on hover (a long press on a phone) */
+.has-tooltip {
+  cursor: help;
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
+
 .financial-scorecard__figure {
   width: 10rem;
   text-align: right;

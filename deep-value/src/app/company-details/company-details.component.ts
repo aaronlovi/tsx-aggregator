@@ -2,7 +2,7 @@ import { Component, OnDestroy, OnInit, ChangeDetectionStrategy } from '@angular/
 import { ActivatedRoute } from '@angular/router';
 import { Subscription } from 'rxjs';
 import { CompanyService } from '../services/company.service';
-import { CheckResult, CompanyDetails, FinancialCheck } from '../models/company.details';
+import { CheckResult, CompanyDetails, FinancialCheck, FinancialGroup } from '../models/company.details';
 
 /** A threshold's unit: as FinancialCheck's, or 'count' for a check's "n of m years". */
 type ThresholdUnit = FinancialCheck['unit'] | 'count' | 'plain';
@@ -21,6 +21,46 @@ const ORDINARY_CHECK_QUESTIONS: Record<number, { text: string, unit: ThresholdUn
     14: { text: 'Is ROE from cash flow {t}? It is net cash flow plus dividends, summed over the last 5 years that have the figure and an average equity, divided by the sum of those years\' average equity (opening plus closing, halved).', unit: 'percent' },
     15: { text: 'Is ROE from owner earnings {t}? It is owner earnings, summed over the last 5 years that have the figure and an average equity, divided by the sum of those years\' average equity (opening plus closing, halved).', unit: 'percent' },
     16: { text: 'Was ROE from owner earnings (that year\'s owner earnings divided by its average equity) 10% or more in enough of the usable years: {t}? With fewer usable years than the window, the same number of misses is allowed.', unit: 'plain' },
+};
+
+/** Check 7 for banks and lenders, whose lower earnings also take the latest year's net income. */
+const LOWER_EARNINGS_WITH_LATEST = 'Lower earnings ÷ market value: the return on today\'s price in a weaker year. Lower earnings are the smallest of average net income, average economic earnings and the latest year\'s net income.';
+
+/** Check 7 for insurers and investment companies. */
+const LOWER_EARNINGS = 'Lower earnings ÷ market value: the return on today\'s price in a weaker year. Lower earnings are the smaller of average net income and average economic earnings.';
+
+/** Check 16 for banks and lenders: a year passes on a return of 10% or more. */
+const CONSISTENCY_ON_RETURN = 'In how many years economic earnings were at least 10% of that year\'s average equity, over the latest 3 to 5 years with figures. All but one year must pass; with fewer than 3 years it is n/a.';
+
+/** Check 16 for insurers and investment companies: a year passes on economic earnings above zero. */
+const CONSISTENCY_ON_SIGN = 'In how many years economic earnings were above zero, over the latest 3 to 5 years with figures. All but one year must pass; with fewer than 3 years it is n/a.';
+
+/**
+ * What each financial check measures, by check number: one text, or one per group where the check differs by group. The
+ * thresholds are in the table's "Pass if" column, so the texts name them only where the group sets them.
+ */
+const FINANCIAL_CHECK_EXPLANATIONS: Record<number, string | Record<FinancialGroup, string>> = {
+    1: {
+        Bank: 'Equity as a share of total assets, from the latest annual report. A bank needs at least 5%.',
+        Lender: 'Equity as a share of total assets, from the latest annual report. A lender needs at least 10%.',
+        Insurer: 'Equity as a share of total assets, not counting the segregated funds it holds for policyholders, from the latest annual report. An insurer needs at least 5%.',
+        Investment: 'Equity as a share of total assets, from the latest annual report. An investment company needs at least 30%.',
+    },
+    2: 'Tangible common equity: what common shareholders own, less goodwill and intangibles. It must be above 150 million US dollars, converted into the currency of the price.',
+    3: 'Market value ÷ tangible common equity. The highest multiple allowed, between 0 and 3, rises with the company\'s return on equity (checks 14 and 15).',
+    4: 'Average yearly net income to common shareholders over the last 5 years.',
+    5: 'Average yearly economic earnings over the last 5 years: the change in common equity, plus dividends paid, minus money raised from new shares. Profit that stayed in the company or was paid out.',
+    6: 'Average net income ÷ market value: the yearly return on today\'s price if earnings stay at their average.',
+    7: { Bank: LOWER_EARNINGS_WITH_LATEST, Lender: LOWER_EARNINGS_WITH_LATEST, Insurer: LOWER_EARNINGS, Investment: LOWER_EARNINGS },
+    8: 'Average net income ÷ market value, as in check 6. A return this high usually means the data is wrong or the market expects losses.',
+    9: 'Average common dividends ÷ lower earnings (check 7): the share of earnings paid out.',
+    10: 'Total economic earnings ÷ total net income over the same years: how much of the reported profit really shows up as equity or dividends.',
+    11: 'Lifetime retained earnings (profits kept rather than paid out), with the last 5 years\' dividends and buybacks added back and new shares taken off.',
+    12: 'Years of annual reports on file.',
+    13: 'How fast economic earnings build equity each year, averaged over the years. Dividends paid count as growth; money from new shares does not.',
+    14: 'Average net income ÷ average common equity over the last 5 years.',
+    15: 'Average economic earnings ÷ average common equity over the last 5 years.',
+    16: { Bank: CONSISTENCY_ON_RETURN, Lender: CONSISTENCY_ON_RETURN, Insurer: CONSISTENCY_ON_SIGN, Investment: CONSISTENCY_ON_SIGN },
 };
 
 /**
@@ -132,6 +172,14 @@ export class CompanyDetailsComponent implements OnInit, OnDestroy {
         if (threshold === undefined || question === undefined)
             return '';
         return question.text.replace('{t}', formatThreshold(threshold, question.unit));
+    }
+
+    /** What a financial check measures, in words for the company's group; empty for a check number not known here. */
+    financialTooltip(check: FinancialCheck, group: FinancialGroup): string {
+        const explanation = FINANCIAL_CHECK_EXPLANATIONS[check.number];
+        if (explanation === undefined)
+            return '';
+        return typeof explanation === 'string' ? explanation : explanation[group];
     }
 
     /** A financial check's pass condition in the unit of its figure. */

@@ -120,6 +120,39 @@ describe('CompanyDetailsComponent', () => {
     expect(root.querySelectorAll('.ordinary-check-row')).toHaveLength(0); // its ordinary checks are n/a: hidden
   });
 
+  it('explains every financial check on hover, in words that fit the company\'s group', () => {
+    const details = structuredClone(financialFixture) as CompanyDetails;
+    const scorecard = details.financialScorecard!;
+    const explain = (group: typeof scorecard.group, n: number) => {
+      scorecard.group = group;
+      return component.financialTooltip(scorecard.checks[n - 1], group);
+    };
+
+    for (const group of ['Bank', 'Lender', 'Insurer', 'Investment'] as const)
+      for (let n = 1; n <= 16; n++)
+        expect(explain(group, n).length, `${group} check ${n}`).toBeGreaterThan(20);
+    expect(explain('Bank', 1)).toContain('5%');
+    expect(explain('Lender', 1)).toContain('10%');
+    expect(explain('Insurer', 1)).toContain('segregated funds');
+    expect(explain('Investment', 1)).toContain('30%');
+    expect(explain('Bank', 7)).toContain('latest year');
+    expect(explain('Insurer', 7)).not.toContain('latest year');
+    expect(explain('Lender', 16)).toContain('10%');
+    expect(explain('Investment', 16)).toContain('above zero');
+  });
+
+  it('puts the explanation on each financial check name, marked as hoverable', () => {
+    companyServiceSpy.getCompanyDetails.mockReturnValue(of(financialFixture as CompanyDetails));
+    fixture.detectChanges();
+
+    const names = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('.financial-scorecard__check .has-tooltip'));
+    expect(names).toHaveLength(16);
+    const scorecard = (financialFixture as CompanyDetails).financialScorecard!;
+    expect(names[15].textContent?.trim()).toBe('Consistency');
+    expect((names[15] as unknown as { matTooltip?: string }).matTooltip)
+      .toBe(component.financialTooltip(scorecard.checks[15], scorecard.group));
+  });
+
   it('has no financial scorecard for other companies', () => {
     companyServiceSpy.getCompanyDetails.mockReturnValue(of(detailsFixture as CompanyDetails));
 
